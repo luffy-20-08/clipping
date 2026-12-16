@@ -1,0 +1,66 @@
+﻿# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Node / Next.js
+node_modules/
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/tsconfig.tsbuildinfo
+*.tsbuildinfo
+
+# Storage, models, outputs, and runtime state (tokens, accounts, queues, campaigns)
+backend/storage/output/
+backend/storage/models/
+backend/storage/assets/
+backend/storage/audio/
+backend/storage/drawtext/
+backend/storage/edit_sources/
+backend/storage/posters/
+backend/storage/test_outputs/
+backend/storage/thumbnails/
+backend/storage/timeline_cache/
+backend/storage/uploads/
+backend/storage/*.json
+backend/test_artifacts/
+backend/tests/.mpl/
+
+# Local recordings, clips, and test media
+Clips/
+scratch/
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.webm
+*.wav
+*.mp3
+*.part
+*.onnx
+*.pt
+*.pth
+*.bin
+
+# IDEs & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local AI assistant tooling
+.agent/
+.agents/
+.claude/
+
