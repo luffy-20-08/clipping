@@ -520,6 +520,45 @@ async def render_highlight_clip(
         pick_reason = f"{pick_reason}; {hl['hook_reason']}" if pick_reason else hl["hook_reason"]
 
     # Options that need the final word timings / fonts
+    # Reels Editing Agent (automatic polish for fresh clips when enabled)
+    agent_notes: List[str] = []
+    auto_studio: Optional[Dict[str, Any]] = None
+    if render_kwargs.get("reel_agent", True) and not replace_clip and not studio:
+        try:
+            from pipeline.post_writer import _job_ai
+            from pipeline.reels_agent import plan_auto_reel_edit
+            job_ai = _job_ai.get(job_id) or {}
+            update_job_state(job_id, stage=f"Reels Agent polishing pacing, SFX & hook for clip {clip_label}...")
+            agent_plan = await loop.run_in_executor(None, lambda: plan_auto_reel_edit(
+                video_path=str(video_to_render),
+                start_time=float(render_start),
+                duration=float(clip_dur),
+                words=words_for_clip,
+                hl=hl,
+                reel_format=reel,
+                has_hook_title=bool(hook_title),
+                ai_provider=render_kwargs.get("ai_provider") or job_ai.get("provider"),
+                api_key=render_kwargs.get("api_key") or job_ai.get("key"),
+            ))
+            agent_notes = list(agent_plan.get("notes") or [])
+            if agent_plan.get("sounds") or agent_plan.get("texts"):
+                auto_studio = {
+                    "texts": list(agent_plan.get("texts") or []),
+                    "sounds": list(agent_plan.get("sounds") or []),
+                }
+                if not render_kwargs.get("sfx_cuts") and auto_studio["sounds"]:
+                    # Keep Studio sound events editable and render them on this pass
+                    studio = {**(studio or {}), "sounds": auto_studio["sounds"], "texts": auto_studio["texts"]}
+                elif auto_studio["texts"]:
+                    studio = {**(studio or {}), "texts": auto_studio["texts"]}
+                edit_inputs["studio"] = auto_studio
+            if agent_notes:
+                note_str = "Reels Agent: " + "; ".join(agent_notes)
+                pick_reason = f"{pick_reason}; {note_str}" if pick_reason else note_str
+                logger.info(f"Clip {c_num}: {note_str}")
+        except Exception as e_agent:
+            logger.warning(f"Clip {c_num}: Reels Agent polish skipped ({e_agent})")
+
     profanity_censor = bool(render_kwargs.get("profanity_censor"))
     font_family = None
     if render_kwargs.get("custom_font_path"):
@@ -788,6 +827,8 @@ async def render_highlight_clip(
     if reel_post:
         clip_meta.update({"hook_caption": reel_post["hook"], "alt_hooks": reel_post["alt_hooks"],
                           "post_title": reel_post["title"], "hashtags": reel_post["hashtags"]})
+    if agent_notes:
+        clip_meta["agent_notes"] = agent_notes
 
     # Clipping for a campaign: the clip gets the campaign's rules, checklist and hashtags.
     if not replace_clip:
@@ -806,6 +847,14 @@ async def render_highlight_clip(
         final_path = await loop.run_in_executor(
             None, lambda: replace_clip_render(replace_clip, Path(out_mp4), clip_meta, edit_inputs["settings"]))
         clip_meta = {**replace_clip, **clip_meta, "file_path": str(final_path)}
+        try:
+            from core.config import get_ig_draft_mode_default
+            if get_ig_draft_mode_default() and Path(final_path).exists():
+                from pipeline.reels_publisher import create_draft
+                await loop.run_in_executor(
+                    None, lambda: create_draft(clip_id=clip_meta.get("id"), reel_path=str(final_path)))
+        except Exception as e_draft:
+            logger.debug(f"Draft creation on re-render skipped: {e_draft}")
         try:
             from api.schemas import ClipInfo
             clip_obj = ClipInfo(**{k: v for k, v in clip_meta.items() if k in ClipInfo.model_fields})
@@ -844,6 +893,16 @@ async def render_highlight_clip(
             clip_meta.update(post)
         except Exception as e_post:
             logger.warning(f"Post title/thumbnail for clip {c_num} failed: {e_post}")
+
+    # Phase 2: Create an Instagram Reel draft awaiting approval after exporting a clip
+    from core.config import get_ig_draft_mode_default
+    if get_ig_draft_mode_default() and Path(final_path).exists():
+        try:
+            from pipeline.reels_publisher import create_draft
+            await loop.run_in_executor(
+                None, lambda: create_draft(clip_id=clip_meta.get("id"), reel_path=str(final_path)))
+        except Exception as e_draft:
+            logger.debug(f"Draft creation skipped for clip {c_num}: {e_draft}")
 
     try:
         from api.schemas import ClipInfo
@@ -1672,6 +1731,7 @@ async def execute_background_task(job_id: str, timeout: Optional[float] = None) 
                 hook_teaser=getattr(req, "hook_teaser", True),
                 caption_language=getattr(req, "caption_language", "auto"),
                 reel_format=getattr(req, "reel_format", True),
+                reel_agent=getattr(req, "reel_agent", True),
                 ai_upscale=getattr(req, "ai_upscale", True),
                 watermark_path=run_watermark,
                 custom_font_path=getattr(req, "custom_font_path", None),

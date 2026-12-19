@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from core.config import STORAGE_DIR
+from core.config import STORAGE_DIR, get_ig_daily_cap, get_ig_draft_mode_default
 
 logger = logging.getLogger("autoshorts.post_queue")
 
@@ -35,6 +35,8 @@ DEFAULT_SCHEDULE = {
     "accounts": None,
     "youtube_privacy": "public",
     "queue_edits_by_default": True,
+    "draft_mode": get_ig_draft_mode_default(),
+    "daily_ig_cap": get_ig_daily_cap(),
 }
 _lock = threading.Lock()
 _posting = asyncio.Lock()
@@ -93,6 +95,8 @@ def set_schedule(changes: Dict[str, Any]) -> Dict[str, Any]:
             sch["youtube_privacy"] = changes["youtube_privacy"]
         if "queue_edits_by_default" in changes:
             sch["queue_edits_by_default"] = bool(changes["queue_edits_by_default"])
+        if "draft_mode" in changes:
+            sch["draft_mode"] = bool(changes["draft_mode"])
         _save(data)
     return sch
 
@@ -137,7 +141,7 @@ def _platforms_of(account_ids: List[str]) -> List[str]:
 
 def enqueue(clip_id: str, platforms: Optional[List[str]] = None, title: Optional[str] = None,
             caption: Optional[str] = None, hashtags: Optional[List[str]] = None,
-            accounts: Optional[List[str]] = None) -> Dict[str, Any]:
+            accounts: Optional[List[str]] = None, draft: bool = False) -> Dict[str, Any]:
     """Adds a clip (or updates it, if it is already waiting). Text defaults come from the clip."""
     from core.clip_library import find
     meta = find(clip_id)
@@ -171,7 +175,7 @@ def enqueue(clip_id: str, platforms: Optional[List[str]] = None, title: Optional
             "title": title if title is not None else item.get("title") or text["title"],
             "caption": caption if caption is not None else item.get("caption") or text["caption"],
             "hashtags": hashtags if hashtags is not None else item.get("hashtags") or text["hashtags"],
-            "status": "queued", "error": None,
+            "status": "draft" if draft else "queued", "error": None,
         })
         _save(data)
         return dict(item)

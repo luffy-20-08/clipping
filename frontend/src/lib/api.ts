@@ -388,6 +388,7 @@ export interface LibraryClipRecord {
   thumbnail_url?: string;
   editable?: boolean;
   edited_at?: string;
+  agent_notes?: string[];
   job_label?: string;
   file_path?: string;
   folder?: string;

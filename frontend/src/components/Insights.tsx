@@ -38,8 +38,8 @@ const COLUMNS: { key: SortKey; label: string; hint: string; extra?: InsightsPlat
   { key: 'comments', label: 'Comments', hint: 'Comments' },
   { key: 'shares', label: 'Shares', hint: 'Instagram only: times the Reel was shared', extra: ['instagram'] },
   { key: 'saved', label: 'Saves', hint: 'Instagram only: times the Reel was saved', extra: ['instagram'] },
-  { key: 'watch_minutes', label: 'Watch time', hint: 'YouTube only: total minutes watched (YouTube Analytics)', extra: ['youtube'] },
-  { key: 'avg_view_sec', label: 'Avg view', hint: 'YouTube only: average seconds watched per view (YouTube Analytics)', extra: ['youtube'] },
+  { key: 'watch_minutes', label: 'Watch time', hint: 'Total minutes watched', extra: ['youtube', 'instagram'] },
+  { key: 'avg_view_sec', label: 'Avg view', hint: 'Average seconds watched per view', extra: ['youtube', 'instagram'] },
 ];
 
 const fmt = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
@@ -84,14 +84,54 @@ function sum(items: InsightsItem[], key: keyof InsightsItem): number | null {
  * Insights: channel / account totals and per-post numbers for clips posted to YouTube Shorts and
  * Instagram Reels, matched back to our clips through the post queue.
  */
+interface ReelsReport {
+  generated_at: string;
+  total_reels: number;
+  eligible_48h_reels: number;
+  suggested_posting_time: string;
+  rule_gate: {
+    min_eligible_reels: number;
+    min_age_hours: number;
+    eligible_count: number;
+    total_count: number;
+    unlocked: boolean;
+    message: string;
+  };
+  top_reels: { post_id: string; title: string; views?: number | null; reach?: number | null; avg_watch_sec?: number | null; saved?: number | null; shares?: number | null; hook_type?: string; caption_style?: string; duration_sec?: number | null; posting_hour?: number | null }[];
+  bottom_reels: { post_id: string; title: string; views?: number | null; reach?: number | null; avg_watch_sec?: number | null; saved?: number | null; shares?: number | null; hook_type?: string; caption_style?: string; duration_sec?: number | null; posting_hour?: number | null }[];
+  patterns: {
+    top: { common_hook_type?: string | null; avg_duration_sec?: number | null; common_length_bucket?: string | null; common_caption_style?: string | null; common_posting_hours?: number[] };
+    bottom: { common_hook_type?: string | null; avg_duration_sec?: number | null; common_length_bucket?: string | null; common_caption_style?: string | null; common_posting_hours?: number[] };
+  };
+}
+
 export default function Insights({ apiBase, notify, onOpenPosting }: InsightsProps) {
   const [data, setData] = useState<InsightsData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [syncingReport, setSyncingReport] = useState(false);
+  const [report, setReport] = useState<ReelsReport | null>(null);
+  const [rulesPreview, setRulesPreview] = useState<string>('');
   const [filter, setFilter] = useState<Filter>('all');
   const [onlyOurs, setOnlyOurs] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'published_at', desc: true });
   const [now, setNow] = useState(() => Date.now());
+
+  const loadReport = useCallback(async () => {
+    try {
+      const [repRes, rulesRes] = await Promise.all([
+        fetch(`${apiBase}/api/reels/analytics/report`),
+        fetch(`${apiBase}/api/reels/rules`),
+      ]);
+      if (repRes.ok) setReport(await repRes.json());
+      if (rulesRes.ok) {
+        const rj = await rulesRes.json();
+        setRulesPreview(rj.content || '');
+      }
+    } catch {
+      /* ignore offline here; main load handles error state */
+    }
+  }, [apiBase]);
 
   const load = useCallback(async (refresh: boolean) => {
     setRefreshing(true);
@@ -104,7 +144,25 @@ export default function Insights({ apiBase, notify, onOpenPosting }: InsightsPro
       setRefreshing(false);
       setNow(Date.now());
     }
-  }, []);
+    void loadReport();
+  }, [loadReport]);
+
+  const syncReelsReport = async () => {
+    setSyncingReport(true);
+    try {
+      const r = await fetch(`${apiBase}/api/reels/analytics/sync`, { method: 'POST' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.detail || `HTTP ${r.status}`);
+      if (j.report) setReport(j.report);
+      await loadReport();
+      await load(false);
+      notify('success', 'Reels analytics synced', j.report?.rule_gate?.message || 'Saved to SQLite, CSV, and RULES.md.');
+    } catch (e) {
+      notify('error', 'Sync failed', e instanceof Error ? e.message : String(e));
+    } finally {
+      setSyncingReport(false);
+    }
+  };
 
   useEffect(() => {
     const first = window.setTimeout(() => void load(false), 0);
@@ -261,7 +319,7 @@ export default function Insights({ apiBase, notify, onOpenPosting }: InsightsPro
                     onClick={p === 'youtube' ? () => void reconnectYouTube(d.account_id) : onOpenPosting}
                     className="px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 text-xs font-semibold cursor-pointer"
                   >
-                    {p === 'youtube' ? 'Reconnect YouTube' : 'Paste new token'}
+                    {p === 'youtube' ? 'Reconnect YouTube' : 'Update token'}
                   </button>
                 )}
                 {extra.state === 'api_disabled' && extra.enable_url && (
@@ -274,6 +332,21 @@ export default function Insights({ apiBase, notify, onOpenPosting }: InsightsPro
                     Turn it on <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                 )}
+              </div>
+            )}
+            {p === 'instagram' && d.token_health && (
+              <div className={`rounded-xl border px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 ${
+                d.token_health.expired || d.token_health.warning
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                  : 'border-slate-800 bg-slate-950/60 text-slate-300'
+              }`}>
+                <span>
+                  Token ({d.token_health.source === 'env' ? '.env' : 'local'}):{' '}
+                  {d.token_health.age_days != null
+                    ? `${d.token_health.age_days}d old (${d.token_health.expires_in_days}d left of 60d)`
+                    : 'age unknown'}
+                  {d.token_health.warning ? ` — ${d.token_health.warning}` : ''}
+                </span>
               </div>
             )}
           </>
@@ -335,6 +408,82 @@ export default function Insights({ apiBase, notify, onOpenPosting }: InsightsPro
       </div>
 
       {anyItems && <InsightsChart items={rows} lockedNote={chartLockedNote} />}
+
+      {/* Phase 1: Reels Analytics Report & RULES.md */}
+      <section className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-white">Reels Analytics Report &amp; RULES.md</h3>
+            <p className="text-xs text-slate-400">
+              {report?.rule_gate?.message || 'Sync Instagram Reels insights to SQLite + CSV and analyze top vs. bottom patterns.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={`${apiBase}/api/reels/analytics/export.csv`}
+              className="px-3.5 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-100"
+            >
+              Download CSV
+            </a>
+            <button
+              type="button"
+              onClick={() => void syncReelsReport()}
+              disabled={syncingReport}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+            >
+              {syncingReport ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+              Sync Reels &amp; Update RULES.md
+            </button>
+          </div>
+        </div>
+
+        {report && report.total_reels > 0 && (
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="rounded-xl border border-emerald-500/20 bg-slate-950/60 p-4 space-y-2">
+              <p className="text-xs font-bold uppercase tracking-wide text-emerald-300">Top Reels Patterns</p>
+              <p className="text-xs text-slate-300">
+                Hook: <span className="font-mono text-white">{report.patterns.top.common_hook_type || '—'}</span> ·
+                Length: <span className="font-mono text-white">{report.patterns.top.avg_duration_sec ? `${report.patterns.top.avg_duration_sec}s` : (report.patterns.top.common_length_bucket || '—')}</span> ·
+                Caption: <span className="font-mono text-white">{report.patterns.top.common_caption_style || '—'}</span> ·
+                Best hour: <span className="font-mono text-white">{report.suggested_posting_time}</span>
+              </p>
+              <ul className="space-y-1 text-xs text-slate-300">
+                {report.top_reels.map((r) => (
+                  <li key={r.post_id} className="flex justify-between gap-2 border-t border-slate-800/70 pt-1">
+                    <span className="truncate">{r.title}</span>
+                    <span className="font-mono text-emerald-300 shrink-0">{r.views ?? 0} views</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="rounded-xl border border-rose-500/20 bg-slate-950/60 p-4 space-y-2">
+              <p className="text-xs font-bold uppercase tracking-wide text-rose-300">Bottom Reels Patterns</p>
+              <p className="text-xs text-slate-300">
+                Hook: <span className="font-mono text-white">{report.patterns.bottom.common_hook_type || '—'}</span> ·
+                Length: <span className="font-mono text-white">{report.patterns.bottom.avg_duration_sec ? `${report.patterns.bottom.avg_duration_sec}s` : (report.patterns.bottom.common_length_bucket || '—')}</span> ·
+                Caption: <span className="font-mono text-white">{report.patterns.bottom.common_caption_style || '—'}</span>
+              </p>
+              <ul className="space-y-1 text-xs text-slate-300">
+                {report.bottom_reels.map((r) => (
+                  <li key={r.post_id} className="flex justify-between gap-2 border-t border-slate-800/70 pt-1">
+                    <span className="truncate">{r.title}</span>
+                    <span className="font-mono text-rose-300 shrink-0">{r.views ?? 0} views</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
+
+        {rulesPreview && (
+          <details className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+            <summary className="text-xs font-semibold text-slate-200 cursor-pointer">
+              Preview RULES.md (Approved rules + Suggested section)
+            </summary>
+            <pre className="mt-3 text-[11px] text-slate-300 whitespace-pre-wrap font-mono overflow-x-auto">{rulesPreview}</pre>
+          </details>
+        )}
+      </section>
 
       <section className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-5">
         <h3 className="text-sm font-bold text-white">Posted videos</h3>

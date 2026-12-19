@@ -41,6 +41,7 @@ YT_ANALYTICS_SCOPE = "https://www.googleapis.com/auth/yt-analytics.readonly"
 IG_FB_INSIGHTS_PERM = "instagram_manage_insights"
 IG_IG_INSIGHTS_PERM = "instagram_business_manage_insights"
 IG_METRICS = ["views", "reach", "shares", "saved"]
+IG_WATCH_METRICS = ["ig_reels_avg_watch_time", "ig_reels_video_view_total_time"]
 
 _cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _scope_cache: Dict[str, List[str]] = {}
@@ -54,12 +55,16 @@ def _http_get(url: str, params: Optional[Dict[str, Any]] = None,
     try:
         return r.status_code, r.json()
     except Exception:
-        return r.status_code, {"error": {"message": r.text[:300]}}
+        from core.config import redact_secrets
+        return r.status_code, {"error": {"message": redact_secrets(r.text[:300])}}
 
 
 def _err(j: Any) -> Dict[str, Any]:
+    from core.config import redact_secrets
     e = (j or {}).get("error") if isinstance(j, dict) else None
-    return e if isinstance(e, dict) else {"message": str(e or j)[:300]}
+    if isinstance(e, dict):
+        return {**e, "message": redact_secrets(str(e.get("message") or ""))}
+    return {"message": redact_secrets(str(e or j)[:300])}
 
 
 def _int(v: Any) -> Optional[int]:
@@ -120,6 +125,11 @@ def _attach_clip(row: Dict[str, Any], clip_id: Optional[str]) -> Dict[str, Any]:
         meta = find(clip_id) or {}
         row["clip_in_library"] = bool(meta)
         row["hook"] = meta.get("hook_caption") or meta.get("post_title") or meta.get("title")
+        if row.get("duration_sec") is None and meta.get("duration") is not None:
+            try:
+                row["duration_sec"] = round(float(meta["duration"]), 1)
+            except (TypeError, ValueError):
+                pass
     return row
 
 
@@ -268,18 +278,21 @@ def _is_permission_error(st: int, j: Any) -> bool:
 def instagram_insights(acc: Dict[str, Any]) -> Dict[str, Any]:
     from pipeline import social_post as sp
     base: Dict[str, Any] = {"connected": True, "account_id": acc["id"], "name": acc.get("name"), "state": "ok",
-                            "message": None, "totals": None, "analytics": None, "items": []}
+                            "message": None, "totals": None, "analytics": None, "items": [],
+                            "token_health": sp.token_health(acc)}
     try:
         ig = sp._instagram_account(acc["id"])
     except sp.PostError as e:
         return {**base, "state": "reconnect", "message": str(e)}
+    base["token_health"] = sp.token_health(ig)
     host, token, uid = ig.get("host") or "graph.instagram.com", ig["access_token"], ig["user_id"]
-    gbase = f"https://{host}/{sp.GRAPH_VERSION}"
+    ver = sp._graph_version()
+    gbase = f"https://{host}/{ver}"
     st, j = _http_get(f"{gbase}/{uid}", params={"fields": "username,followers_count,media_count", "access_token": token})
     if st != 200:
         if _is_permission_error(st, j):
             return {**base, "state": "reconnect", "message": "Instagram refused this token (it may have expired). "
-                                                             "Open Posting and paste a new token."}
+                                                             "Update IG_ACCESS_TOKEN in .env or open Posting."}
         return {**base, "state": "error", "message": f"Instagram did not answer: {_err(j).get('message')}"}
     base["name"] = j.get("username") or base["name"]
     base["totals"] = {"followers": _int(j.get("followers_count")), "posts": _int(j.get("media_count"))}
@@ -294,18 +307,19 @@ def instagram_insights(acc: Dict[str, Any]) -> Dict[str, Any]:
         cid = posted.get(str(m["id"])) or (posted.get("code:" + code) if code else None)
         caption = (m.get("caption") or "").strip()
         row = {"platform": "instagram", "account_id": acc["id"], "account": base["name"], "post_id": str(m["id"]), "url": m.get("permalink"),
-               "title": caption.splitlines()[0][:120] if caption else None, "published_at": m.get("timestamp"),
+               "title": caption.splitlines()[0][:120] if caption else None, "caption": caption,
+               "published_at": m.get("timestamp"),
                "thumbnail": m.get("thumbnail_url"), "duration_sec": None, "privacy": None,
                "views": None, "likes": _int(m.get("like_count")), "comments": _int(m.get("comments_count")),
                "shares": None, "saved": None, "reach": None,
-               "watch_minutes": None, "avg_view_sec": None, "avg_view_pct": None}
+               "watch_minutes": None, "watch_time_sec": None, "avg_view_sec": None, "avg_view_pct": None}
         base["items"].append(_attach_clip(row, cid))
 
     # Per-Reel insights need the insights permission.
     perm = IG_FB_INSIGHTS_PERM if host == "graph.facebook.com" else IG_IG_INSIGHTS_PERM
     reconnect = {"state": "reconnect", "permission": perm,
-                 "message": f"Views, reach, shares and saves need the {perm} permission. Generate a new Instagram "
-                            f"token with {perm} ticked and paste it on the Posting page."}
+                 "message": f"Views, reach, watch time, shares and saves need the {perm} permission. Generate a new Instagram "
+                            f"token with {perm} ticked and update .env (or Posting)."}
     if host == "graph.facebook.com":
         granted = sp._granted_permissions(token)
         if granted and perm not in granted:
@@ -315,23 +329,42 @@ def instagram_insights(acc: Dict[str, Any]) -> Dict[str, Any]:
     if not todo:
         base["analytics"] = {"state": "ok", "message": None}
         return base
-    metrics = list(IG_METRICS)
+    metrics = list(IG_METRICS) + list(IG_WATCH_METRICS)
     st, first = _ig_insight(gbase, token, todo[0]["post_id"], metrics)
     if st != 200 and _int(_err(first).get("code")) == 100:
-        metrics = [m for m in metrics if m != "views"]  # older Reels / API versions without "views"
+        # Graph API insights are all-or-nothing: drop watch metrics first if unsupported, then views.
+        metrics = list(IG_METRICS)
         st, first = _ig_insight(gbase, token, todo[0]["post_id"], metrics)
+        if st != 200 and _int(_err(first).get("code")) == 100:
+            metrics = [m for m in metrics if m != "views"]
+            st, first = _ig_insight(gbase, token, todo[0]["post_id"], metrics)
     if st != 200:
         base["analytics"] = reconnect if _is_permission_error(st, first) else \
             {"state": "error", "message": f"Instagram insights did not answer: {_err(first).get('message')}"}
         return base
     results = {todo[0]["post_id"]: first}
+
+    def _fetch_one(r: Dict[str, Any]) -> Tuple[int, Any]:
+        s2, j2 = _ig_insight(gbase, token, r["post_id"], metrics)
+        if s2 != 200 and _int(_err(j2).get("code")) == 100 and any(m in metrics for m in IG_WATCH_METRICS):
+            s2, j2 = _ig_insight(gbase, token, r["post_id"], list(IG_METRICS))
+        return s2, j2
+
     with ThreadPoolExecutor(max_workers=6) as ex:
-        for row, (s2, j2) in zip(todo[1:], ex.map(lambda r: _ig_insight(gbase, token, r["post_id"], metrics), todo[1:])):
+        for row, (s2, j2) in zip(todo[1:], ex.map(_fetch_one, todo[1:])):
             if s2 == 200:
                 results[row["post_id"]] = j2
     for row in todo:
         if row["post_id"] in results:
-            row.update({k: v for k, v in _ig_metric_values(results[row["post_id"]]).items() if k in IG_METRICS})
+            vals = _ig_metric_values(results[row["post_id"]])
+            row.update({k: v for k, v in vals.items() if k in IG_METRICS})
+            avg_ms = vals.get("ig_reels_avg_watch_time")
+            tot_ms = vals.get("ig_reels_video_view_total_time")
+            if avg_ms is not None:
+                row["avg_view_sec"] = round(avg_ms / 1000.0, 2)
+            if tot_ms is not None:
+                row["watch_time_sec"] = round(tot_ms / 1000.0, 2)
+                row["watch_minutes"] = round(tot_ms / 60000.0, 2)
     base["analytics"] = {"state": "ok", "message": None}
     return base
 
@@ -340,15 +373,16 @@ def instagram_insights(acc: Dict[str, Any]) -> Dict[str, Any]:
 # Both, cached
 # ------------------------------------------------------------------------------
 def _safe(fn, platform: str, acc: Dict[str, Any]) -> Dict[str, Any]:
+    from core.config import redact_secrets
     base = {"connected": True, "account_id": acc["id"], "name": acc.get("name"), "state": "error",
             "totals": None, "analytics": None, "items": []}
     try:
         return fn(acc)
     except httpx.HTTPError as e:
-        return {**base, "message": f"Could not reach {platform}: {e}. Check the internet connection and press Refresh."}
+        return {**base, "message": f"Could not reach {platform}: {redact_secrets(str(e))}. Check the internet connection and press Refresh."}
     except Exception as e:
         logger.exception(f"{platform} insights failed")
-        return {**base, "message": f"Unexpected error reading {platform} stats: {str(e)[:200]}"}
+        return {**base, "message": f"Unexpected error reading {platform} stats: {redact_secrets(str(e))[:200]}"}
 
 
 def _combine(platform: str, per: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -364,13 +398,15 @@ def _combine(platform: str, per: List[Dict[str, Any]]) -> Dict[str, Any]:
             totals = totals or {}
             totals[k] = (totals.get(k) or 0) + v if isinstance(v, int) else totals.get(k)
     bad = [p for p in per if p.get("state") != "ok"]
-    analytics = next((p["analytics"] for p in ok if (p.get("analytics") or {}).get("state") != "ok"), None)         or (ok[0].get("analytics") if ok else None)
+    analytics = next((p["analytics"] for p in ok if (p.get("analytics") or {}).get("state") != "ok"), None) \
+        or (ok[0].get("analytics") if ok else None)
     items = [r for p in per for r in p.get("items") or []]
     items.sort(key=lambda r: r.get("published_at") or "", reverse=True)
     return {"connected": True, "name": ", ".join(str(p.get("name") or "?") for p in per),
             "state": "ok" if ok else bad[0]["state"],
             "message": "; ".join(f"{p.get('name')}: {p.get('message')}" for p in bad if p.get("message")) or None,
-            "totals": totals, "analytics": analytics, "items": items, "accounts": per}
+            "totals": totals, "analytics": analytics, "token_health": per[0].get("token_health"),
+            "items": items, "accounts": per}
 
 
 def get_insights(force: bool = False) -> Dict[str, Any]:

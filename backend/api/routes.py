@@ -18,6 +18,7 @@ from api.schemas import (
     ProcessResponse,
     RegisterPathRequest,
     DownloadUrlRequest,
+    ReelsAgentRequest,
     UploadResponse,
 )
 from core.config import UPLOADS_DIR, OUTPUT_DIR
@@ -1386,15 +1387,34 @@ async def edit_clip(clip_id: str, changes: Dict[str, Any] = Body(...)):
             if keep:
                 await loop.run_in_executor(None, lambda: update_edit(clip_id, keep))
             queued = None
+            drafted = None
             if queue_post:
                 try:
+                    from core.config import get_ig_draft_mode_default
                     from core.post_queue import enqueue
-                    queued = await asyncio.get_running_loop().run_in_executor(
-                        None, lambda: enqueue(clip_id, platforms=queue_platforms or None))
+                    plats = list(queue_platforms or [])
+                    if get_ig_draft_mode_default() and (not plats or "instagram" in plats):
+                        from pipeline.reels_publisher import create_draft
+                        drafted = await asyncio.get_running_loop().run_in_executor(
+                            None, lambda: create_draft(clip_id=clip_id))
+                        yt_only = [p for p in plats if p != "instagram"] if plats else ["youtube"]
+                        if yt_only:
+                            queued = await asyncio.get_running_loop().run_in_executor(
+                                None, lambda: enqueue(clip_id, platforms=yt_only))
+                    else:
+                        queued = await asyncio.get_running_loop().run_in_executor(
+                            None, lambda: enqueue(clip_id, platforms=queue_platforms or None))
                 except Exception as qe:
                     logger.warning(f"Could not queue {clip_id} for posting: {qe}")
-            _edit_jobs[clip_id] = {"status": "done", "error": None, "queued": bool(queued),
-                                   "stage": "Your edited clip is ready" + (" and waiting in the post queue" if queued else "")}
+            _edit_jobs[clip_id] = {
+                "status": "done",
+                "error": None,
+                "queued": bool(queued),
+                "drafted": bool(drafted),
+                "draft_id": (drafted or {}).get("id"),
+                "stage": "Your edited clip is ready"
+                + (" (Instagram draft awaiting approval)" if drafted else (" and waiting in the post queue" if queued else "")),
+            }
         except Exception as e:
             logger.exception(f"Edit of {clip_id} failed")
             _edit_jobs[clip_id] = {"status": "failed", "stage": "Could not re-make the clip", "error": str(e)[:300]}
@@ -1409,6 +1429,41 @@ async def edit_clip(clip_id: str, changes: Dict[str, Any] = Body(...)):
 @router.get("/library/{clip_id}/edit/status")
 async def edit_clip_status(clip_id: str):
     return _edit_jobs.get(clip_id) or {"status": "idle"}
+
+
+@router.post("/library/{clip_id}/agent")
+async def studio_reels_agent(clip_id: str, body: ReelsAgentRequest):
+    """
+    Reels Editing Agent for Studio: accepts natural-language edit requests (or empty for
+    1-click Auto-Edit), inspects audio peaks & transcript timings, and returns a validated
+    Studio edit patch ready to apply & preview or render.
+    """
+    from core.clip_library import edit_info
+    from pipeline.reels_agent import run_studio_agent
+
+    loop = asyncio.get_running_loop()
+    info = await loop.run_in_executor(None, lambda: edit_info(clip_id))
+    if not info:
+        raise HTTPException(status_code=404, detail=f"Clip not found: {clip_id}")
+    meta, ed = info["meta"], info["edit"]
+    if not ed:
+        raise HTTPException(status_code=400, detail="This clip was made before editing existed and cannot be edited by the agent.")
+
+    res = await loop.run_in_executor(
+        None,
+        lambda: run_studio_agent(
+            clip_id=clip_id,
+            instruction=body.instruction,
+            state=body.state,
+            source_video=ed.get("source"),
+            pad_before=float(ed.get("pad_before") or 0.0),
+            hl=ed.get("hl") or {"title": meta.get("title"), "source": meta.get("source")},
+            history=body.history,
+            ai_provider=body.ai_provider,
+            api_key=body.api_key,
+        ),
+    )
+    return {"clip_id": clip_id, **res}
 
 
 # ------------------------------------------------------------------------------
@@ -1517,13 +1572,37 @@ async def social_youtube_callback(code: str = "", state: str = "", error: str = 
 
 @router.post("/social/instagram/connect")
 async def social_instagram_connect(body: Dict[str, Any] = Body(...)):
-    from pipeline.social_post import PostError, instagram_connect
+    from pipeline.social_post import PostError, accounts_status, instagram_connect
     try:
         name = await _run_sync(lambda: instagram_connect(str(body.get("access_token") or ""),
                                                          str(body.get("business_id") or "")))
     except PostError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    return {"connected": True, "name": name}
+    st = await _run_sync(accounts_status)
+    return {"connected": True, "name": name, "token_health": st["instagram"].get("token_health")}
+
+
+@router.post("/social/instagram/refresh")
+async def social_instagram_refresh(body: Dict[str, Any] = Body(default={})):
+    """Refreshes the 60-day Instagram Login token (graph.instagram.com) and updates .env. Never returns tokens."""
+    from pipeline.social_post import PostError, refresh_instagram_token
+    try:
+        health = await _run_sync(lambda: refresh_instagram_token(body.get("account_id")))
+    except PostError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"refreshed": True, "token_health": health}
+
+
+@router.post("/social/instagram/exchange")
+async def social_instagram_exchange(body: Dict[str, Any] = Body(...)):
+    """Exchanges a short-lived Instagram token using META_APP_SECRET in .env and saves the 60-day token to .env."""
+    from pipeline.social_post import PostError, exchange_instagram_short_lived_token
+    try:
+        return await _run_sync(lambda: exchange_instagram_short_lived_token(
+            str(body.get("short_lived_token") or body.get("access_token") or ""),
+        ))
+    except PostError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.delete("/social/accounts/{account_id}")
@@ -1602,6 +1681,110 @@ async def post_queue_post_now(item_id: str):
     from core.post_queue import post_now
     asyncio.get_running_loop().create_task(post_now(item_id))
     return {"posting": item_id}
+
+
+# ------------------------------------------------------------------------------
+# Phase 1 & Phase 2: Reels Analytics, RULES.md, Draft-First Publishing & 2/day Cap
+# ------------------------------------------------------------------------------
+@router.post("/reels/analytics/sync")
+async def reels_analytics_sync(refresh: bool = True):
+    """Pulls IG Reels insights (views, reach, watch time, shares, saves, comments), saves SQLite+CSV,
+    generates top/bottom report, and updates RULES.md Suggested section (if >=10 reels with 48h+ data)."""
+    from pipeline.reels_analytics import sync_and_analyze
+    return await _run_sync(lambda: sync_and_analyze(force_refresh=refresh))
+
+
+@router.get("/reels/analytics/report")
+async def reels_analytics_report():
+    """Returns the persisted SQLite Reels analytics report and 48h+/10-reel gate status."""
+    from pipeline.reels_analytics import generate_report
+    return await _run_sync(generate_report)
+
+
+@router.get("/reels/analytics/export.csv")
+async def reels_analytics_csv():
+    from pipeline.reels_analytics import _csv_path, export_csv, load_saved_reels
+    p = _csv_path()
+    if not p.exists():
+        rows = await _run_sync(load_saved_reels)
+        p = await _run_sync(lambda: export_csv(rows))
+    return FileResponse(str(p), media_type="text/csv", filename="reels_analytics.csv")
+
+
+@router.get("/reels/rules")
+async def reels_rules_get():
+    from pipeline.reels_analytics import _rules_path, generate_report, load_approved_rules
+    p = _rules_path()
+    content = p.read_text(encoding="utf-8") if p.exists() else ""
+    rep = await _run_sync(generate_report)
+    return {
+        "rules_path": str(p),
+        "exists": p.exists(),
+        "content": content,
+        "approved_rules": load_approved_rules(),
+        "rule_gate": rep["rule_gate"],
+    }
+
+
+@router.get("/reels/drafts")
+async def reels_drafts_list(status: Optional[str] = None):
+    from pipeline.reels_publisher import get_quota_status, list_drafts, list_publish_logs
+    drafts = await _run_sync(lambda: list_drafts(status=status))
+    quota = await _run_sync(get_quota_status)
+    logs = await _run_sync(lambda: list_publish_logs(limit=25))
+    return {"drafts": drafts, "quota": quota, "logs": logs}
+
+
+@router.post("/reels/drafts")
+async def reels_drafts_create(body: Dict[str, Any] = Body(...)):
+    """Generates 3 caption+hashtag options and a suggested posting time, saved in draft mode awaiting approval."""
+    from pipeline.reels_publisher import create_draft
+    try:
+        return await _run_sync(lambda: create_draft(
+            clip_id=body.get("clip_id"),
+            reel_path=body.get("reel_path"),
+            account_id=body.get("account_id"),
+            ai_provider=body.get("ai_provider"),
+            api_key=body.get("api_key"),
+        ))
+    except (ValueError, FileNotFoundError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/reels/drafts/{draft_id}/approve")
+async def reels_drafts_approve(draft_id: str, body: Dict[str, Any] = Body(default={})):
+    """Approves a draft and publishes via Instagram Graph API (media_type=REELS), enforcing 2/day cap."""
+    from pipeline.reels_publisher import approve_and_publish_draft
+    from pipeline.social_post import PostError
+    try:
+        return await _run_sync(lambda: approve_and_publish_draft(
+            draft_id,
+            option_index=body.get("option_index"),
+            custom_caption=body.get("custom_caption"),
+            approved_time=body.get("approved_time"),
+            publish_now=bool(body.get("publish_now", True)),
+            account_id=body.get("account_id"),
+        ))
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"Draft not found: {draft_id}")
+    except PostError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/reels/drafts/{draft_id}/reject")
+async def reels_drafts_reject(draft_id: str):
+    from pipeline.reels_publisher import reject_draft
+    res = await _run_sync(lambda: reject_draft(draft_id))
+    if not res:
+        raise HTTPException(status_code=404, detail=f"Draft not found or already published: {draft_id}")
+    return res
+
+
+@router.get("/reels/publish-log")
+async def reels_publish_log(limit: int = 50):
+    from pipeline.reels_publisher import _log_csv_path, list_publish_logs
+    logs = await _run_sync(lambda: list_publish_logs(limit=limit))
+    return {"logs": logs, "csv_path": str(_log_csv_path())}
 
 
 

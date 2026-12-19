@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  Bot,
   Check,
   Clapperboard,
   Copy,
@@ -16,10 +17,12 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Send,
   Sparkles,
   Square,
   Trash2,
   Type,
+  Undo2,
   Upload,
   Volume2,
   Wand2,
@@ -115,14 +118,48 @@ interface StudioData {
 interface StudioEditorProps {
   clip: ClipOutput;
   apiBase: string;
+  aiProvider?: string;
+  apiKey?: string;
   onClose: () => void;
   onDone: (clipId: string) => void;
   notify: (type: 'success' | 'error' | 'info', title: string, message?: string) => void;
 }
 
-type Tool = 'clips' | 'texts' | 'style' | 'music' | 'sounds' | 'effects' | 'crop' | 'picture';
+interface AgentMessage {
+  role: 'user' | 'agent';
+  text: string;
+  provider?: string;
+  summary?: string[];
+}
+
+interface AgentPatch {
+  trim?: [number, number] | null;
+  style?: Record<string, string | boolean>;
+  music_volume?: number | null;
+  texts_mode?: 'merge' | 'replace';
+  texts?: TextLayer[];
+  remove_text_ids?: string[];
+  sounds_mode?: 'merge' | 'replace';
+  sounds?: SoundLayer[];
+  remove_sound_ids?: string[];
+  hook_caption?: string | null;
+  auto_render?: boolean;
+}
+
+interface StudioSnapshot {
+  trim: [number, number];
+  texts: TextLayer[];
+  pictures: PictureLayer[];
+  sounds: SoundLayer[];
+  style: Record<string, string | boolean>;
+  musicVolume: number;
+  hookCaption: string | null;
+}
+
+type Tool = 'agent' | 'clips' | 'texts' | 'style' | 'music' | 'sounds' | 'effects' | 'crop' | 'picture';
 
 const TOOLS: { id: Tool; label: string; icon: React.ElementType }[] = [
+  { id: 'agent', label: 'AI Agent', icon: Bot },
   { id: 'clips', label: 'Clips', icon: Film },
   { id: 'texts', label: 'Texts', icon: Type },
   { id: 'style', label: 'Style', icon: Layers },
@@ -131,6 +168,13 @@ const TOOLS: { id: Tool; label: string; icon: React.ElementType }[] = [
   { id: 'effects', label: 'Effects', icon: Sparkles },
   { id: 'crop', label: 'Crop', icon: Crop },
   { id: 'picture', label: 'Picture', icon: ImageIcon },
+];
+
+const AGENT_PRESETS: { label: string; prompt: string }[] = [
+  { label: 'Punchy Hook + Boom', prompt: 'Tighten dead air, add a riser before the peak and a bass drop on it, and add a bold opening hook.' },
+  { label: 'Clean & Tight', prompt: 'Trim leading and trailing dead air, enable dead-air removal, and switch captions to Hormozi.' },
+  { label: 'Viral Gaming', prompt: 'Use split screen or zoom punch, add hype background music, and sync whoosh + impact sound effects.' },
+  { label: 'Chill Story', prompt: 'Switch to blurred background, minimalist captions, and chill lo-fi background music.' },
 ];
 
 const SFX_LABEL: Record<string, string> = {
@@ -239,10 +283,10 @@ const chipCls = (on: boolean) =>
  * clip) is trimmed on the Video track; captions, texts, pictures, music and sound effects each have
  * their own track. Render re-makes the clip from the original footage with all layers.
  */
-export default function StudioEditor({ clip, apiBase, onClose, onDone, notify }: StudioEditorProps) {
+export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiKey = '', onClose, onDone, notify }: StudioEditorProps) {
   const [data, setData] = useState<StudioData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [tool, setTool] = useState<Tool>('clips');
+  const [tool, setTool] = useState<Tool>('agent');
   const [trim, setTrim] = useState<[number, number]>([0, 0]);
   const [words, setWords] = useState<Word[]>([]);
   const [wordsEdited, setWordsEdited] = useState(false);
@@ -251,6 +295,11 @@ export default function StudioEditor({ clip, apiBase, onClose, onDone, notify }:
   const [sounds, setSounds] = useState<SoundLayer[]>([]);
   const [style, setStyle] = useState<Record<string, string | boolean>>({});
   const [musicVolume, setMusicVolume] = useState(0.25);
+  const [hookCaptionOverride, setHookCaptionOverride] = useState<string | null>(null);
+  const [agentPrompt, setAgentPrompt] = useState('');
+  const [agentBusy, setAgentBusy] = useState(false);
+  const [agentHistory, setAgentHistory] = useState<AgentMessage[]>([]);
+  const [agentUndo, setAgentUndo] = useState<StudioSnapshot[]>([]);
   const [crop, setCrop] = useState<CropBox | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [selPhrase, setSelPhrase] = useState<number | null>(null);
@@ -593,32 +642,47 @@ export default function StudioEditor({ clip, apiBase, onClose, onDone, notify }:
   const maxCropW = Math.min(1, (vidSize[1] * 9) / 16 / vidSize[0]);
 
   // ---------------------------------------------------------------- render
-  const render = async () => {
+  const render = async (overrides?: {
+    trim?: [number, number];
+    texts?: TextLayer[];
+    sounds?: SoundLayer[];
+    style?: Record<string, string | boolean>;
+    musicVolume?: number;
+    hookCaption?: string | null;
+  }) => {
     if (!data || busy) return;
     videoRef.current?.pause();
     setBusy(true);
     setStage('Starting...');
+    const effTrim = overrides?.trim ?? trim;
+    const effLen = effTrim[1] - effTrim[0];
+    const effTexts = overrides?.texts ?? texts;
+    const effSounds = overrides?.sounds ?? sounds;
+    const effStyle = overrides?.style ?? style;
+    const effMusicVol = overrides?.musicVolume ?? musicVolume;
+    const effHookCap = overrides?.hookCaption !== undefined ? overrides.hookCaption : hookCaptionOverride;
     const body: Record<string, unknown> = {
-      trim,
-      template: style.template,
-      subtitle_style: style.subtitle_style,
-      text_color: style.text_color || '',
-      highlight_color: style.highlight_color || '',
-      bg_music: Boolean(style.bg_music),
-      music_mood: style.music_mood || 'auto',
-      remove_silence: Boolean(style.remove_silence),
-      enable_progress_bar: Boolean(style.enable_progress_bar),
-      profanity_censor: Boolean(style.profanity_censor),
-      facecam_position: style.facecam_position || 'auto',
-      ...(data.reel ? { reel_format: Boolean(style.reel_format) } : {}),
+      trim: effTrim,
+      template: effStyle.template,
+      subtitle_style: effStyle.subtitle_style,
+      text_color: effStyle.text_color || '',
+      highlight_color: effStyle.highlight_color || '',
+      bg_music: Boolean(effStyle.bg_music),
+      music_mood: effStyle.music_mood || 'auto',
+      remove_silence: Boolean(effStyle.remove_silence),
+      enable_progress_bar: Boolean(effStyle.enable_progress_bar),
+      profanity_censor: Boolean(effStyle.profanity_censor),
+      facecam_position: effStyle.facecam_position || 'auto',
+      ...(data.reel ? { reel_format: Boolean(effStyle.reel_format) } : {}),
+      ...(effHookCap ? { hook_caption: effHookCap } : {}),
       studio: {
-        texts: texts.map((t) => ({ ...t, start: clamp(t.start, 0, clipLen), end: clamp(t.end, 0, clipLen) })),
-        pictures: pictures.map((p) => ({ ...p, start: clamp(p.start, 0, clipLen), end: clamp(p.end, 0, clipLen) })),
-        sounds,
+        texts: effTexts.map((t) => ({ ...t, start: clamp(t.start, 0, effLen), end: clamp(t.end, 0, effLen) })),
+        pictures: pictures.map((p) => ({ ...p, start: clamp(p.start, 0, effLen), end: clamp(p.end, 0, effLen) })),
+        sounds: effSounds,
         words: wordsEdited ? words : null,
         crop,
-        music_volume: musicVolume,
-        hook_teaser: Boolean(style.hook_teaser),
+        music_volume: effMusicVol,
+        hook_teaser: Boolean(effStyle.hook_teaser),
       },
     };
     try {
@@ -649,6 +713,123 @@ export default function StudioEditor({ clip, apiBase, onClose, onDone, notify }:
       setBusy(false);
       notify('error', 'Could not start the render', e instanceof Error ? e.message : String(e));
     }
+  };
+
+  // ---------------------------------------------------------------- reels agent
+  const runAgent = async (instructionText: string) => {
+    if (!data?.editable || agentBusy || busy) return;
+    const trimmed = instructionText.trim();
+    const userLabel = trimmed || 'Auto-Edit this Reel for maximum retention';
+    setAgentBusy(true);
+    setAgentHistory((h) => [...h, { role: 'user', text: userLabel }]);
+    if (trimmed) setAgentPrompt('');
+    try {
+      const r = await fetch(`${apiBase}/api/library/${encodeURIComponent(clip.id)}/agent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          instruction: trimmed,
+          state: {
+            trim,
+            source_dur: srcDur,
+            style,
+            music_volume: musicVolume,
+            texts,
+            pictures,
+            sounds,
+            words,
+          },
+          history: agentHistory.slice(-6).map((m) => ({ role: m.role, text: m.text })),
+          ai_provider: aiProvider !== 'local' ? aiProvider : undefined,
+          api_key: aiProvider !== 'local' && apiKey ? apiKey : undefined,
+        }),
+      });
+      const res = await r.json();
+      if (!r.ok) throw new Error(res.detail || `HTTP ${r.status}`);
+      const p: AgentPatch = res.patch || {};
+
+      // Save undo snapshot before mutating Studio layers
+      setAgentUndo((u) => [
+        ...u.slice(-9),
+        { trim: [...trim] as [number, number], texts, pictures, sounds, style: { ...style }, musicVolume, hookCaption: hookCaptionOverride },
+      ]);
+
+      let nextTrim = trim;
+      if (Array.isArray(p.trim) && p.trim.length === 2) {
+        const a = clamp(Number(p.trim[0]), 0, Math.max(0, srcDur - 1.5));
+        const b = clamp(Number(p.trim[1]), a + 1.5, srcDur);
+        nextTrim = [a, b];
+        setTrim(nextTrim);
+        seek(a);
+      }
+
+      const nextStyle = p.style && Object.keys(p.style).length ? { ...style, ...p.style } : style;
+      if (nextStyle !== style) setStyle(nextStyle);
+
+      const nextMusicVol = typeof p.music_volume === 'number' ? clamp(p.music_volume, 0.05, 0.8) : musicVolume;
+      if (nextMusicVol !== musicVolume) setMusicVolume(nextMusicVol);
+
+      const rmTextIds = new Set(p.remove_text_ids || []);
+      let nextTexts = texts.filter((t) => !rmTextIds.has(t.id));
+      if (p.texts_mode === 'replace') nextTexts = [...(p.texts || [])];
+      else if (p.texts?.length) nextTexts = [...nextTexts, ...p.texts];
+      setTexts(nextTexts);
+
+      const rmSoundIds = new Set(p.remove_sound_ids || []);
+      let nextSounds = sounds.filter((s) => !rmSoundIds.has(s.id));
+      if (p.sounds_mode === 'replace') nextSounds = [...(p.sounds || [])];
+      else if (p.sounds?.length) nextSounds = [...nextSounds, ...p.sounds];
+      nextSounds.sort((a, b) => a.at - b.at);
+      setSounds(nextSounds);
+
+      let nextHookCap = hookCaptionOverride;
+      if (p.hook_caption) {
+        nextHookCap = p.hook_caption;
+        setHookCaptionOverride(nextHookCap);
+      }
+
+      setAgentHistory((h) => [
+        ...h,
+        {
+          role: 'agent',
+          text: res.reply || 'Updated your Reel in Studio.',
+          provider: res.provider_used,
+          summary: Array.isArray(res.summary) ? res.summary : [],
+        },
+      ]);
+
+      if (p.auto_render) {
+        void render({
+          trim: nextTrim,
+          texts: nextTexts,
+          sounds: nextSounds,
+          style: nextStyle,
+          musicVolume: nextMusicVol,
+          hookCaption: nextHookCap,
+        });
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setAgentHistory((h) => [...h, { role: 'agent', text: `Could not apply edit: ${msg}` }]);
+      notify('error', 'Reels Agent failed', msg);
+    } finally {
+      setAgentBusy(false);
+    }
+  };
+
+  const undoAgentEdit = () => {
+    const prev = agentUndo[agentUndo.length - 1];
+    if (!prev) return;
+    setAgentUndo((u) => u.slice(0, -1));
+    setTrim(prev.trim);
+    setTexts(prev.texts);
+    setPictures(prev.pictures);
+    setSounds(prev.sounds);
+    setStyle(prev.style);
+    setMusicVolume(prev.musicVolume);
+    setHookCaptionOverride(prev.hookCaption);
+    seek(prev.trim[0]);
+    notify('info', 'Reverted last AI Agent edit');
   };
 
   // ---------------------------------------------------------------- derived
@@ -765,6 +946,138 @@ export default function StudioEditor({ clip, apiBase, onClose, onDone, notify }:
 
             {/* Panel */}
             <aside className="w-80 shrink-0 border-r border-slate-800 bg-slate-900/70 overflow-y-auto p-6 space-y-5">
+              {tool === 'agent' && (
+                <div className="space-y-4 flex flex-col">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="w-7 h-7 rounded-xl bg-violet-500/20 border border-violet-500/40 flex items-center justify-center text-violet-300">
+                        <Bot className="w-4 h-4" />
+                      </span>
+                      <div>
+                        <h3 className="text-sm font-bold text-white leading-tight">Reels Agent</h3>
+                        <p className="text-[10px] text-slate-400">
+                          Engine: {aiProvider === 'local' ? 'Auto (Ollama / Offline)' : aiProvider.toUpperCase()}
+                        </p>
+                      </div>
+                    </div>
+                    {agentUndo.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={undoAgentEdit}
+                        disabled={agentBusy || busy}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 cursor-pointer disabled:opacity-40"
+                        title="Undo last AI Agent edit"
+                      >
+                        <Undo2 className="w-3 h-3" /> Undo
+                      </button>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void runAgent('')}
+                    disabled={agentBusy || busy}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 text-white text-xs font-bold shadow-lg disabled:opacity-50 cursor-pointer transition"
+                  >
+                    {agentBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                    {agentBusy ? 'Editing Reel...' : 'Auto-Edit Reel'}
+                  </button>
+
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Quick Edits</p>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {AGENT_PRESETS.map((p) => (
+                        <button
+                          key={p.label}
+                          type="button"
+                          disabled={agentBusy || busy}
+                          onClick={() => void runAgent(p.prompt)}
+                          className={`${chipCls(false)} px-2.5 py-2 text-[11px] font-semibold disabled:opacity-40`}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {hookCaptionOverride && (
+                    <div className="p-2.5 rounded-xl bg-violet-500/10 border border-violet-500/30 text-[11px] text-violet-200">
+                      <span className="font-bold block text-[10px] uppercase text-violet-300">Reel Hook Caption</span>
+                      {hookCaptionOverride}
+                    </div>
+                  )}
+
+                  <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                    {agentHistory.length === 0 ? (
+                      <p className="text-[11px] text-slate-400 leading-relaxed bg-slate-950/50 border border-slate-800/80 rounded-xl p-3">
+                        Tell me how to edit this clip — e.g. <span className="text-slate-200">&ldquo;trim the dead air, add a riser and boom on the drop, add &apos;BRO WHAT 💀&apos; at the top, and switch to Beast Mode captions&rdquo;</span>. Changes preview live before you render.
+                      </p>
+                    ) : (
+                      agentHistory.map((m, idx) => (
+                        <div
+                          key={idx}
+                          className={`rounded-xl p-2.5 text-[11px] leading-relaxed ${
+                            m.role === 'user'
+                              ? 'bg-blue-600/20 border border-blue-500/30 text-blue-100 ml-4'
+                              : 'bg-slate-950/70 border border-slate-800 text-slate-200 mr-2'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-0.5">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              {m.role === 'user' ? 'You' : 'Reels Agent'}
+                            </span>
+                            {m.provider && (
+                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                                {m.provider}
+                              </span>
+                            )}
+                          </div>
+                          <p>{m.text}</p>
+                          {m.summary && m.summary.length > 0 && (
+                            <ul className="mt-1.5 space-y-0.5 text-[10px] text-emerald-300 list-disc list-inside">
+                              {m.summary.map((s, si) => (
+                                <li key={si}>{s}</li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (agentPrompt.trim()) void runAgent(agentPrompt);
+                    }}
+                    className="space-y-2 pt-1 border-t border-slate-800"
+                  >
+                    <textarea
+                      value={agentPrompt}
+                      onChange={(e) => setAgentPrompt(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          if (agentPrompt.trim()) void runAgent(agentPrompt);
+                        }
+                      }}
+                      rows={2}
+                      placeholder="Ask the agent to cut, add SFX, text, music, or style..."
+                      className={`${inputCls} resize-none`}
+                      disabled={agentBusy || busy}
+                    />
+                    <button
+                      type="submit"
+                      disabled={agentBusy || busy || !agentPrompt.trim()}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-violet-600 text-white text-xs font-bold transition disabled:opacity-40 cursor-pointer"
+                    >
+                      {agentBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                      Apply Edit Plan
+                    </button>
+                  </form>
+                </div>
+              )}
+
               {tool === 'clips' && (
                 <div className="space-y-4">
                   <h3 className="text-sm font-bold text-white">Clip start and end</h3>

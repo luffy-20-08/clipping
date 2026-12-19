@@ -22,6 +22,7 @@ frontend/tsconfig.tsbuildinfo
 *.tsbuildinfo
 
 # Storage, models, outputs, and runtime state (tokens, accounts, queues, campaigns)
+backend/storage/
 backend/storage/output/
 backend/storage/models/
 backend/storage/assets/
@@ -34,6 +35,12 @@ backend/storage/thumbnails/
 backend/storage/timeline_cache/
 backend/storage/uploads/
 backend/storage/*.json
+backend/storage/*.db
+backend/storage/*.sqlite*
+backend/storage/*.csv
+*.db
+*.sqlite
+*.sqlite3
 backend/test_artifacts/
 backend/tests/.mpl/
 

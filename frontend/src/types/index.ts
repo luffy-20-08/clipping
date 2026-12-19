@@ -75,6 +75,8 @@ export interface ClipSettings {
     | 'vice_city' | 'west_coast';
   sfxLevel?: 'light' | 'normal' | 'lots';
   profanityCensor?: boolean;
+  /** Automatically polish new reels (peak-synced SFX, hook overlay, audio mood). */
+  reelAgent?: boolean;
   /** Put a 1.2 s teaser of the clip's biggest moment at the start (backend pipeline/teaser.py). */
   hookTeaser?: boolean;
   /** Sharpen small webcams in facecam layouts with AI (backend pipeline/upscale.py). */
@@ -142,6 +144,7 @@ export interface ClipOutput {
   /** The clip kept its original footage, so it can be edited (other layout, captions, music...). */
   editable?: boolean;
   editedAt?: string;
+  agentNotes?: string[];
   /** Clipping campaign this clip was made for, with its rules checklist. */
   campaign?: {
     id: string;
@@ -218,12 +221,26 @@ export interface InsightsItem {
   saved?: number | null;
   reach?: number | null;
   watch_minutes?: number | null;
+  watch_time_sec?: number | null;
   avg_view_sec?: number | null;
   avg_view_pct?: number | null;
   /** our library clip, when this post came from the post queue */
   clip_id?: string | null;
   clip_in_library?: boolean;
   hook?: string | null;
+}
+
+export interface TokenHealth {
+  source?: string;
+  host?: string;
+  issued_at?: string | null;
+  age_days?: number | null;
+  expires_in_days?: number | null;
+  max_age_days?: number;
+  warn_threshold_days?: number;
+  warning?: string | null;
+  expired?: boolean;
+  auto_refreshable?: boolean;
 }
 
 export interface InsightsPlatformData {
@@ -234,6 +251,7 @@ export interface InsightsPlatformData {
   message?: string | null;
   totals: Record<string, number | null> | null;
   analytics: InsightsExtraState | null;
+  token_health?: TokenHealth | null;
   items: InsightsItem[];
   /** one block per connected account (the top level adds them up) */
   accounts?: InsightsPlatformData[];

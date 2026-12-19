@@ -1,5 +1,98 @@
 ﻿from pathlib import Path
+from typing import Dict, Optional
 import os
+import re
+
+# Project root & .env loading (pure stdlib; skipped when tests isolate BACKEND_BASE_DIR unless explicit)
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+_DEFAULT_DOTENV = PROJECT_ROOT / ".env"
+
+
+def load_dotenv(dotenv_path: Optional[Path] = None, override: bool = False) -> None:
+    """Loads key=value pairs from .env into os.environ without logging or printing secrets."""
+    path = Path(dotenv_path or os.getenv("AUTOSHORTS_DOTENV_PATH") or _DEFAULT_DOTENV)
+    if not path.is_file():
+        return
+    try:
+        for raw_line in path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("export "):
+                line = line[7:].strip()
+            if "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            if not key:
+                continue
+            val = val.strip()
+            if len(val) >= 2 and ((val[0] == val[-1] == '"') or (val[0] == val[-1] == "'")):
+                val = val[1:-1]
+            if override or key not in os.environ:
+                os.environ[key] = val
+    except OSError:
+        pass
+
+
+if os.getenv("AUTOSHORTS_DOTENV_PATH") or not os.getenv("BACKEND_BASE_DIR"):
+    load_dotenv()
+
+
+def active_dotenv_path() -> Path:
+    return Path(os.getenv("AUTOSHORTS_DOTENV_PATH") or _DEFAULT_DOTENV)
+
+
+def update_dotenv_keys(updates: Dict[str, str], dotenv_path: Optional[Path] = None) -> bool:
+    """Atomically updates or appends keys in .env and os.environ. Never prints values."""
+    path = Path(dotenv_path or active_dotenv_path())
+    for k, v in updates.items():
+        os.environ[k] = str(v)
+    if not path.exists():
+        return False
+    lines = path.read_text(encoding="utf-8").splitlines()
+    seen = set()
+    new_lines = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            raw_k = stripped.split("=", 1)[0].strip()
+            if raw_k.startswith("export "):
+                raw_k = raw_k[7:].strip()
+            if raw_k in updates:
+                new_lines.append(f"{raw_k}={updates[raw_k]}")
+                seen.add(raw_k)
+                continue
+        new_lines.append(line)
+    for k, v in updates.items():
+        if k not in seen:
+            new_lines.append(f"{k}={v}")
+    tmp = path.with_suffix(".env.tmp")
+    tmp.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    tmp.replace(path)
+    return True
+
+
+_SECRET_QUERY_RE = re.compile(
+    r"((?:access_token|client_secret|fb_exchange_token|ig_refresh_token|key)=)([^&\s\"']+)",
+    re.I,
+)
+_AUTH_HEADER_RE = re.compile(r"((?:Bearer|OAuth)\s+)([A-Za-z0-9._\-]{8,})", re.I)
+
+
+def redact_secrets(text: str) -> str:
+    """Scrubs tokens and API secrets from error strings and log lines."""
+    if not text:
+        return ""
+    s = str(text)
+    s = _SECRET_QUERY_RE.sub(r"\1[REDACTED]", s)
+    s = _AUTH_HEADER_RE.sub(r"\1[REDACTED]", s)
+    for env_key in ("IG_ACCESS_TOKEN", "META_APP_SECRET", "GEMINI_API_KEY"):
+        val = (os.getenv(env_key) or "").strip()
+        if len(val) >= 8 and val != "your_key_here":
+            s = s.replace(val, "[REDACTED]")
+    return s
+
 
 # Base directory for the backend
 BASE_DIR = Path(os.getenv("BACKEND_BASE_DIR") or Path(__file__).resolve().parent.parent).resolve()
@@ -13,6 +106,9 @@ AUDIO_DIR = STORAGE_DIR / "audio"
 # Permanent clip library: every finished clip is moved here (one folder per job) and is only
 # ever deleted by the user from the app. Default: <project>/Clips next to backend/ and frontend/.
 CLIPS_DIR = Path(os.getenv("CLIPS_DIR", str(BASE_DIR.parent / "Clips"))).resolve()
+
+# Learned editing rules document (at workspace root by default; isolated in tests via BASE_DIR)
+RULES_MD_PATH = Path(os.getenv("RULES_MD_PATH") or (BASE_DIR.parent / "RULES.md")).resolve()
 
 # Ensure all storage directories exist
 for directory in (STORAGE_DIR, UPLOADS_DIR, OUTPUT_DIR, AUDIO_DIR, CLIPS_DIR):
@@ -98,4 +194,33 @@ HOOK_PAYOFF_KEYWORDS = [
     "shocking", "stop doing", "biggest mistake", "watch this",
     "you won't believe", "the truth about"
 ]
+
+# Instagram Graph API & Reels Publishing configuration
+IG_GRAPH_VERSION = (os.getenv("IG_GRAPH_VERSION", "v27.0") or "v27.0").strip()
+IG_GRAPH_HOST = (os.getenv("IG_GRAPH_HOST", "graph.instagram.com") or "graph.instagram.com").strip()
+IG_DAILY_POST_CAP = max(1, int(os.getenv("IG_DAILY_POST_CAP", "2") or "2"))
+IG_DRAFT_MODE_DEFAULT = os.getenv("IG_DRAFT_MODE_DEFAULT", "1").strip() != "0"
+IG_MIN_ELIGIBLE_REELS = max(1, int(os.getenv("IG_MIN_ELIGIBLE_REELS", "10") or "10"))
+IG_MIN_REEL_AGE_HOURS = max(0.0, float(os.getenv("IG_MIN_REEL_AGE_HOURS", "48") or "48"))
+IG_TOKEN_MAX_AGE_DAYS = 60
+IG_TOKEN_WARN_DAYS = 14
+IG_TOKEN_REFRESH_AFTER_DAYS = 20
+
+
+def get_ig_graph_version() -> str:
+    return (os.getenv("IG_GRAPH_VERSION") or IG_GRAPH_VERSION or "v27.0").strip()
+
+
+def get_ig_daily_cap() -> int:
+    try:
+        return max(1, int(os.getenv("IG_DAILY_POST_CAP") or IG_DAILY_POST_CAP))
+    except (TypeError, ValueError):
+        return 2
+
+
+def get_ig_draft_mode_default() -> bool:
+    raw = os.getenv("IG_DRAFT_MODE_DEFAULT")
+    if raw is None:
+        return IG_DRAFT_MODE_DEFAULT
+    return raw.strip() != "0"
 

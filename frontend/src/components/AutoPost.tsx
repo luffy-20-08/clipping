@@ -21,11 +21,15 @@ import ClockPicker from '@/components/ClockPicker';
 
 type Platform = 'youtube' | 'instagram';
 
+import type { TokenHealth } from '@/types';
+
 interface ConnectedAccount {
   id: string;
   platform: Platform;
   name?: string | null;
   connected_at?: string | null;
+  source?: string;
+  token_health?: TokenHealth | null;
 }
 
 interface AccountStatus {
@@ -34,8 +38,58 @@ interface AccountStatus {
   connected_at?: string | null;
   has_client?: boolean;
   redirect_uri?: string;
+  graph_version?: string;
+  token_health?: TokenHealth | null;
   /** every connected channel / account of this platform */
   accounts?: ConnectedAccount[];
+}
+
+interface ReelDraftOption {
+  index: number;
+  label: string;
+  style: string;
+  caption: string;
+  hashtags: string[];
+  full_caption: string;
+}
+
+interface ReelDraft {
+  id: string;
+  clip_id?: string | null;
+  reel_path: string;
+  title?: string | null;
+  options: ReelDraftOption[];
+  selected_option: number;
+  approved_caption?: string | null;
+  suggested_time?: string | null;
+  suggested_hhmm?: string | null;
+  suggested_reason?: string | null;
+  approved_time?: string | null;
+  status: 'draft' | 'approved' | 'publishing' | 'published' | 'failed' | 'rejected';
+  publish_status?: string | null;
+  post_id?: string | null;
+  permalink?: string | null;
+  error?: string | null;
+  created_at: string;
+}
+
+interface DraftsQuota {
+  daily_cap: number;
+  posts_today: number;
+  remaining_today: number;
+  api_limit?: { quota_usage: number; quota_total: number; quota_remaining: number } | null;
+}
+
+interface PublishLogEntry {
+  id: number;
+  draft_id?: string | null;
+  reel_path?: string | null;
+  post_id?: string | null;
+  permalink?: string | null;
+  publish_status?: string | null;
+  result_status: string;
+  error?: string | null;
+  logged_at: string;
 }
 
 interface PlatformResult {
@@ -147,15 +201,25 @@ export default function AutoPost({ apiBase, notify }: AutoPostProps) {
   const [picker, setPicker] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ title: string; caption: string; hashtags: string }>({ title: '', caption: '', hashtags: '' });
+  const [reelDrafts, setReelDrafts] = useState<ReelDraft[]>([]);
+  const [quota, setQuota] = useState<DraftsQuota | null>(null);
+  const [publishLogs, setPublishLogs] = useState<PublishLogEntry[]>([]);
+  const [draftChoices, setDraftChoices] = useState<Record<string, { option: number; caption: string; time: string }>>({});
 
   const refresh = useCallback(async () => {
     try {
-      const [a, q] = await Promise.all([
+      const [a, q, d] = await Promise.all([
         call<Record<Platform, AccountStatus>>(`${apiBase}/api/social/accounts`),
         call<QueueState>(`${apiBase}/api/post-queue`),
+        call<{ drafts: ReelDraft[]; quota: DraftsQuota; logs: PublishLogEntry[] }>(`${apiBase}/api/reels/drafts`).catch(() => null),
       ]);
       setAccounts(a);
       setQueue(q);
+      if (d) {
+        setReelDrafts(d.drafts || []);
+        setQuota(d.quota || null);
+        setPublishLogs(d.logs || []);
+      }
       setOffline(false);
     } catch {
       setOffline(true);
@@ -219,7 +283,44 @@ export default function AutoPost({ apiBase, notify }: AutoPostProps) {
       setIgToken('');
       setIgBusiness('');
       setAddIg(false);
-      notify('success', 'Instagram connected', `Reels can now post to @${r.name}.`);
+      notify('success', 'Instagram connected', `Reels can now post to @${r.name} (stored in .env).`);
+    });
+
+  const refreshIgToken = (accountId?: string) =>
+    run('ig-refresh', async () => {
+      const r = await call<{ token_health: TokenHealth }>(`${apiBase}/api/social/instagram/refresh`, {
+        method: 'POST',
+        body: JSON.stringify({ account_id: accountId }),
+      });
+      notify(
+        'success',
+        'Instagram token refreshed',
+        r.token_health?.expires_in_days != null
+          ? `Reset to ${r.token_health.expires_in_days} days remaining.`
+          : 'Token refreshed.',
+      );
+    });
+
+  const approveDraft = (d: ReelDraft, publishNow: boolean) =>
+    run(`draft-${d.id}`, async () => {
+      const choice = draftChoices[d.id];
+      const optIdx = choice?.option ?? d.selected_option ?? 0;
+      const cap = choice?.caption ?? d.options?.[optIdx]?.full_caption ?? '';
+      const time = choice?.time ?? d.suggested_time ?? '';
+      const res = await call<ReelDraft>(`${apiBase}/api/reels/drafts/${encodeURIComponent(d.id)}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({ option_index: optIdx, custom_caption: cap, approved_time: time, publish_now: publishNow }),
+      });
+      notify(
+        'success',
+        publishNow ? 'Reel published!' : 'Draft approved',
+        publishNow ? `Status: ${res.publish_status || 'PUBLISHED'}` : 'Saved as approved.',
+      );
+    });
+
+  const rejectDraft = (id: string) =>
+    run(`draft-${id}`, async () => {
+      await call(`${apiBase}/api/reels/drafts/${encodeURIComponent(id)}/reject`, { method: 'POST' });
     });
 
   const removeAccount = (a: ConnectedAccount) => {
@@ -538,17 +639,42 @@ export default function AutoPost({ apiBase, notify }: AutoPostProps) {
           {(accounts.instagram.accounts || []).length > 0 && (
             <ul className="space-y-2">
               {(accounts.instagram.accounts || []).map((a) => (
-                <li key={a.id} className="flex items-center gap-3 px-3 py-2.5 rounded-xl border border-slate-800 bg-slate-950/40">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span className="text-sm text-white truncate flex-1">@{a.name}</span>
-                  <button
-                    type="button"
-                    disabled={busy === `dc-${a.id}`}
-                    onClick={() => removeAccount({ ...a, platform: 'instagram' })}
-                    className="text-[11px] text-slate-400 hover:text-rose-300 cursor-pointer disabled:opacity-40"
-                  >
-                    Disconnect
-                  </button>
+                <li key={a.id} className="space-y-1.5 px-3 py-2.5 rounded-xl border border-slate-800 bg-slate-950/40">
+                  <div className="flex items-center gap-3">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span className="text-sm text-white truncate flex-1">
+                      @{a.name}
+                      <span className="ml-2 text-[10px] font-mono text-slate-400">
+                        ({a.source === 'env' ? '.env' : 'local'}{accounts.instagram.graph_version ? ` · ${accounts.instagram.graph_version}` : ''})
+                      </span>
+                    </span>
+                    {a.token_health?.auto_refreshable && (
+                      <button
+                        type="button"
+                        disabled={busy === 'ig-refresh'}
+                        onClick={() => void refreshIgToken(a.id)}
+                        className="text-[11px] text-cyan-300 hover:text-cyan-200 cursor-pointer disabled:opacity-40"
+                      >
+                        Refresh token
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busy === `dc-${a.id}`}
+                      onClick={() => removeAccount({ ...a, platform: 'instagram' })}
+                      className="text-[11px] text-slate-400 hover:text-rose-300 cursor-pointer disabled:opacity-40"
+                    >
+                      Disconnect
+                    </button>
+                  </div>
+                  {a.token_health && (
+                    <p className={`text-[11px] ${a.token_health.expired || a.token_health.warning ? 'text-amber-300' : 'text-slate-400'}`}>
+                      {a.token_health.age_days != null
+                        ? `Token age: ${a.token_health.age_days}d / 60d (${a.token_health.expires_in_days}d left)`
+                        : 'Token age unknown'}
+                      {a.token_health.warning ? ` — ${a.token_health.warning}` : ''}
+                    </p>
+                  )}
                 </li>
               ))}
             </ul>
@@ -727,6 +853,156 @@ export default function AutoPost({ apiBase, notify }: AutoPostProps) {
             Tick &quot;Add to post queue&quot; in the clip editor by default
           </label>
         </div>
+      </section>
+
+      {/* Phase 2: Instagram Reel Drafts (Approval Required, max 2/day) */}
+      <section className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-5">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Instagram className="w-4 h-4 text-fuchsia-400" /> Instagram Reel Drafts (Approval Required)
+            </h3>
+            <p className="text-[11px] text-slate-400">
+              Exported reels wait here with 3 caption + hashtag options and a suggested time. Nothing publishes without your approval.
+            </p>
+          </div>
+          {quota && (
+            <div className="flex items-center gap-2 text-xs font-mono">
+              <span className={`px-3 py-1.5 rounded-xl border ${quota.remaining_today > 0 ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-rose-500/30 bg-rose-500/10 text-rose-300'}`}>
+                Daily cap: {quota.posts_today}/{quota.daily_cap} today
+              </span>
+              {quota.api_limit && (
+                <span className="px-3 py-1.5 rounded-xl border border-slate-800 bg-slate-950/60 text-slate-300">
+                  API 24h: {quota.api_limit.quota_usage}/{quota.api_limit.quota_total}
+                </span>
+              )}
+            </div>
+          )}
+        </header>
+
+        {reelDrafts.filter((d) => d.status !== 'rejected').length === 0 ? (
+          <p className="text-xs text-slate-400">
+            No Reel drafts yet. Export or re-render a clip to generate 3 caption options and a suggested posting time.
+          </p>
+        ) : (
+          <ul className="space-y-4">
+            {reelDrafts.filter((d) => d.status !== 'rejected').slice(0, 15).map((d) => {
+              const choice = draftChoices[d.id];
+              const optIdx = choice?.option ?? d.selected_option ?? 0;
+              const currentCaption = choice?.caption ?? d.approved_caption ?? d.options?.[optIdx]?.full_caption ?? '';
+              const currentTime = choice?.time ?? d.approved_time ?? d.suggested_time ?? '';
+              const isBusy = busy === `draft-${d.id}`;
+              return (
+                <li key={d.id} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-white truncate">{d.title || 'Exported Reel'}</span>
+                    <span className={`px-2.5 py-0.5 rounded-xl text-[11px] font-bold uppercase ${
+                      d.status === 'published' ? 'bg-emerald-500/15 text-emerald-300' :
+                      d.status === 'failed' ? 'bg-rose-500/15 text-rose-300' :
+                      d.status === 'approved' ? 'bg-cyan-500/15 text-cyan-300' :
+                      'bg-amber-500/15 text-amber-300'
+                    }`}>
+                      {d.status === 'draft' ? 'awaiting approval' : d.status}
+                    </span>
+                  </div>
+                  <p className="text-[11px] font-mono text-slate-400 break-all">Reel path: {d.reel_path}</p>
+                  {d.suggested_reason && (
+                    <p className="text-[11px] text-cyan-300">Suggested time ({d.suggested_hhmm}): {d.suggested_reason}</p>
+                  )}
+
+                  {d.status !== 'published' ? (
+                    <>
+                      <div className="flex flex-wrap gap-2">
+                        {(d.options || []).map((opt) => (
+                          <button
+                            key={opt.index}
+                            type="button"
+                            onClick={() => setDraftChoices((prev) => ({
+                              ...prev,
+                              [d.id]: { option: opt.index, caption: opt.full_caption, time: currentTime },
+                            }))}
+                            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                              optIdx === opt.index
+                                ? 'border-fuchsia-500 bg-fuchsia-500/15 text-white'
+                                : 'border-slate-800 text-slate-300 hover:border-slate-700'
+                            }`}
+                          >
+                            {opt.index + 1}. {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                      <textarea
+                        rows={4}
+                        value={currentCaption}
+                        onChange={(e) => setDraftChoices((prev) => ({
+                          ...prev,
+                          [d.id]: { option: optIdx, caption: e.target.value, time: currentTime },
+                        }))}
+                        className={input}
+                      />
+                      <div className="flex flex-wrap items-center gap-3">
+                        <label className="text-xs text-slate-400 flex items-center gap-2">
+                          Suggested time:
+                          <input
+                            value={currentTime}
+                            onChange={(e) => setDraftChoices((prev) => ({
+                              ...prev,
+                              [d.id]: { option: optIdx, caption: currentCaption, time: e.target.value },
+                            }))}
+                            className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-mono text-slate-100"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          disabled={isBusy || !accounts.instagram.connected || (quota?.remaining_today ?? 1) <= 0}
+                          onClick={() => void approveDraft(d, true)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-bold disabled:opacity-40 cursor-pointer"
+                        >
+                          {isBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                          Approve &amp; Publish Reel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void rejectDraft(d.id)}
+                          className="px-3 py-2 rounded-xl text-xs text-slate-400 hover:text-rose-300 cursor-pointer"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="text-xs text-emerald-300 flex flex-wrap items-center gap-3">
+                      <span>Published ({d.publish_status || 'PUBLISHED'}) · Post ID: {d.post_id}</span>
+                      {d.permalink && (
+                        <a href={d.permalink} target="_blank" rel="noreferrer" className="underline inline-flex items-center gap-1">
+                          View on Instagram <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
+                  )}
+                  {d.error && <p className="text-xs text-rose-300">{d.error}</p>}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {publishLogs.length > 0 && (
+          <details className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+            <summary className="text-xs font-semibold text-slate-200 cursor-pointer">
+              Instagram Publish Log ({publishLogs.length})
+            </summary>
+            <ul className="mt-3 space-y-1.5 text-[11px] font-mono text-slate-300">
+              {publishLogs.slice(0, 15).map((lg) => (
+                <li key={lg.id} className="flex flex-wrap justify-between gap-2 border-t border-slate-800/60 pt-1">
+                  <span>{lg.logged_at} · {lg.result_status} ({lg.publish_status || '—'})</span>
+                  <span className="text-slate-400 truncate max-w-md">{lg.post_id ? `post_id=${lg.post_id}` : lg.error || lg.reel_path}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
       </section>
 
       {/* Queue */}
