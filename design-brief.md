@@ -1,7 +1,7 @@
-# AutoShorts AI — Design System Brief & UI Architecture
+# Hookline — Design System Brief & UI Architecture
 
 ## 1. Overview & Core Philosophy
-AutoShorts AI is a 100% free, offline, local-first video clipping suite. The user interface prioritizes clarity, spaciousness, professional utility, and immediate feedback over flashy decoration.
+Hookline is a 100% free, offline, local-first video clipping suite. The user interface prioritizes clarity, spaciousness, professional utility, and immediate feedback over flashy decoration.
 
 ---
 

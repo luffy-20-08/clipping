@@ -1,5 +1,5 @@
 """
-Reels Editing Agent for AutoShorts AI.
+Reels Editing Agent for Hookline.
 
 Provides two workflows using the same multi-provider AI router (Gemini, OpenAI,
 Anthropic, Groq, local Ollama) with a deterministic offline heuristic fallback:
@@ -865,7 +865,7 @@ def run_studio_agent(
             approved_rules = ""
         rules_block = f"\n\nApproved editing rules from RULES.md:\n{approved_rules}\n" if approved_rules else ""
         sys_prompt = (
-            "You are AutoShorts Reels Editor Agent — an expert vertical short-form video editor.\n"
+            "You are Hookline Reels Editor Agent — an expert vertical short-form video editor.\n"
             "You edit clips inside the Studio by returning ONLY a strict JSON object (no markdown).\n\n"
             f"Valid templates: {valid_templates}\n"
             f"Valid subtitle_style: {valid_styles}\n"

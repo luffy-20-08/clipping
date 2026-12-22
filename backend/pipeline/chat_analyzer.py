@@ -1,5 +1,5 @@
 """
-Chat Reaction Clipping Engine for AutoShorts Pipeline.
+Chat Reaction Clipping Engine for Hookline Pipeline.
 
 Parses Twitch & YouTube VOD chat logs (JSON or raw timestamped text) and detects
 emotional reaction/hype spikes (e.g. 'LMAO', 'LOL', 'W', 'OMEGALUL', 'Pog', 'KEKW').

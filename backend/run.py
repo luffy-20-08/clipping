@@ -17,5 +17,5 @@ if __name__ == "__main__":
     # (including hours-long live sessions). Off for normal use; set AUTOSHORTS_DEV_RELOAD=1 while
     # developing the backend.
     reload = os.getenv("AUTOSHORTS_DEV_RELOAD", "0") == "1"
-    print(f"Starting AutoShorts API server on http://{HOST}:{PORT} (auto-reload {'on' if reload else 'off'})")
+    print(f"Starting Hookline API server on http://{HOST}:{PORT} (auto-reload {'on' if reload else 'off'})")
     uvicorn.run("main:app", host=HOST, port=PORT, reload=reload)

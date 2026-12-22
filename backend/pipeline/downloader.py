@@ -1,5 +1,5 @@
 ﻿"""
-Video & Audio Downloader Module for AutoShorts.
+Video & Audio Downloader Module for Hookline.
 Implements Two-Stage Ingestion:
 Stage 1: Audio-Only Ingestion (format='bestaudio') for fast virality analysis without downloading video pixels.
 Stage 2: Targeted Video Ingestion (using yt-dlp download_ranges / --download-sections) to fetch only 30-60s viral segments.

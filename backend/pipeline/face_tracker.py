@@ -1,5 +1,5 @@
 """
-Active Speaker Face Tracking Module for AutoShorts.
+Active Speaker Face Tracking Module for Hookline.
 
 Uses OpenCV and MediaPipe Face Detection to scan video clips and track the primary speaker's
 face coordinates. Generates a dynamic, smoothed FFmpeg crop expression that smoothly pans

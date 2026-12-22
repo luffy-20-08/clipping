@@ -11,7 +11,7 @@ export default function GlobalError({
   reset: () => void;
 }) {
   useEffect(() => {
-    console.error('AutoShorts Global Runtime Error:', error);
+    console.error('Hookline Global Runtime Error:', error);
   }, [error]);
 
   const getActionableAdvice = (err: Error) => {
@@ -53,7 +53,7 @@ export default function GlobalError({
           </div>
           <div>
             <h2 className="text-base font-bold text-white">{advice.title}</h2>
-            <p className="text-xs text-slate-400">AutoShorts Recovery Engine</p>
+            <p className="text-xs text-slate-400">Hookline Recovery Engine</p>
           </div>
         </div>
 

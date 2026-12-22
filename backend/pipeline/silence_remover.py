@@ -1,5 +1,5 @@
 """
-Silence & Filler Word Trimming Module for AutoShorts.
+Silence & Filler Word Trimming Module for Hookline.
 
 1. Identifies audio silence gaps longer than 0.8 seconds using pydub.silence.
 2. Identifies isolated 'um', 'uh', 'ah', 'er', 'hmm' filler words from Whisper timestamps.

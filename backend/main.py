@@ -1,5 +1,5 @@
 r"""
-AutoShorts Main FastAPI Application.
+Hookline Main FastAPI Application.
 
 Orchestrates the entire video clipping pipeline with:
 - 16kHz Audio Extraction
@@ -1860,14 +1860,14 @@ async def lifespan(app: FastAPI):
     from core.post_queue import scheduler_loop
     post_scheduler = loop.create_task(scheduler_loop())  # scheduled YouTube / Instagram posts
     token_status = token_tracker.get_status()
-    logger.info(f"AutoShorts API server initialized. Tokens remaining: {token_status.get('tokens_remaining', 50000)}")
+    logger.info(f"Hookline API server initialized. Tokens remaining: {token_status.get('tokens_remaining', 50000)}")
     yield
     post_scheduler.cancel()
-    logger.info("AutoShorts API server shutting down.")
+    logger.info("Hookline API server shutting down.")
 
 
 app = FastAPI(
-    title="AutoShorts Backend API",
+    title="Hookline Backend API",
     description="100% Free Local AI Video Clipping Pipeline with Chat Reaction Engine & SaaS Tokens",
     version="1.1.0",
     lifespan=lifespan,
@@ -1927,7 +1927,7 @@ async def upload_chat_log(file: UploadFile = File(...)):
 @app.get("/")
 async def root():
     return {
-        "service": "AutoShorts API",
+        "service": "Hookline API",
         "status": "online",
         "tokens": token_tracker.get_status(),
         "docs": "/docs",

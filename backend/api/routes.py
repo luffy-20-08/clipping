@@ -28,7 +28,7 @@ from core.worker import execute_job
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api", tags=["AutoShorts API"])
+router = APIRouter(prefix="/api", tags=["Hookline API"])
 
 # Cache of registered upload files: file_id -> Path
 _UPLOADED_FILES: Dict[str, Path] = {}
@@ -576,7 +576,7 @@ _SYSTEM_STATUS_CACHE: Dict[str, Any] = {}
 @router.get("/health")
 async def health_check():
     """Simple API health check endpoint."""
-    return {"status": "ok", "service": "AutoShorts API"}
+    return {"status": "ok", "service": "Hookline API"}
 
 
 # ==============================================================================
@@ -1559,7 +1559,7 @@ async def social_youtube_callback(code: str = "", state: str = "", error: str = 
     else:
         try:
             name = await _run_sync(lambda: youtube_finish_auth(code, state))
-            msg, ok = f"Connected to {name}. You can close this tab and go back to AutoShorts.", True
+            msg, ok = f"Connected to {name}. You can close this tab and go back to Hookline.", True
         except PostError as e:
             msg, ok = str(e), False
     color = "#10b981" if ok else "#f43f5e"

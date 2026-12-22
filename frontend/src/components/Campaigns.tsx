@@ -365,7 +365,7 @@ export default function Campaigns({ apiBase, notify, activeId, onUse }: Campaign
             type="button"
             onClick={() => setPostableOnly((v) => !v)}
             className={chip(postableOnly)}
-            title="Only campaigns that pay on YouTube or Instagram, where AutoShorts can post for you"
+            title="Only campaigns that pay on YouTube or Instagram, where Hookline can post for you"
           >
             Auto-postable
           </button>
@@ -507,7 +507,7 @@ function PlatformTags({ platforms }: { platforms: string[] }) {
           className={`px-2 py-0.5 rounded-xl text-[10px] font-bold ${
             POSTABLE.includes(p) ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'
           }`}
-          title={POSTABLE.includes(p) ? 'AutoShorts can post here for you' : 'Post here by hand'}
+          title={POSTABLE.includes(p) ? 'Hookline can post here for you' : 'Post here by hand'}
         >
           {PLATFORM_LABEL[p] || p}
         </span>
@@ -783,7 +783,7 @@ function CampaignDetail({
             {noPost && (
               <p className="flex items-start gap-2 text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl p-4">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                This campaign pays on {c.platforms.map((p) => PLATFORM_LABEL[p] || p).join(', ')} only. AutoShorts makes the clips; upload them there yourself.
+                This campaign pays on {c.platforms.map((p) => PLATFORM_LABEL[p] || p).join(', ')} only. Hookline makes the clips; upload them there yourself.
               </p>
             )}
             {c.import_note && <p className="text-xs text-amber-200">{c.import_note}</p>}

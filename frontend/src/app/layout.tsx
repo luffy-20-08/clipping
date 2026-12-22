@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "AutoShorts AI — Pro Creator Studio",
+  title: "Hookline — Pro Creator Studio",
   description:
     "Turn podcasts, live streams, and long videos into ready-to-post 9:16 vertical shorts locally with Whisper AI and FFmpeg.",
 };
