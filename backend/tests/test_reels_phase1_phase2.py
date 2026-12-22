@@ -28,7 +28,7 @@ dotenv_file.write_text(
 os.environ["BACKEND_BASE_DIR"] = str(tmp / "backend")
 os.environ["CLIPS_DIR"] = str(tmp / "Clips")
 os.environ["RULES_MD_PATH"] = str(tmp / "RULES.md")
-os.environ["AUTOSHORTS_DOTENV_PATH"] = str(dotenv_file)
+os.environ["HOOKLINE_DOTENV_PATH"] = str(dotenv_file)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import core.config as cfg  # noqa: E402

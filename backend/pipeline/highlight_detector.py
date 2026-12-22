@@ -25,7 +25,7 @@ from core.config import GEMINI_MODEL, HOOK_PAYOFF_KEYWORDS
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 
-logger = logging.getLogger("autoshorts.highlight_detector")
+logger = logging.getLogger("hookline.highlight_detector")
 
 # High-impact viral hooks and conversational triggers for Shorts/Reels/TikTok
 VIRAL_HOOKS_HIGH = [

@@ -22,6 +22,7 @@ import {
 import type { ClipOutput } from '@/types';
 import { SUBTITLE_FONTS, SUBTITLE_REGISTRY, TEMPLATE_REGISTRY, fontLabel } from '@/lib/registries';
 import TrimBar from './TrimBar';
+import { MEDIA_HELP, NO_REASON, errorText, requestJson } from '@/lib/errors';
 
 export interface MusicStyleOption {
   id: string;
@@ -120,8 +121,8 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
   useEffect(() => {
     let alive = true;
     Promise.all([
-      fetch(`${apiBase}/api/post-queue`).then((r) => r.json()),
-      fetch(`${apiBase}/api/social/accounts`).then((r) => r.json()),
+      requestJson(`${apiBase}/api/post-queue`),
+      requestJson(`${apiBase}/api/social/accounts`),
     ])
       .then(([q, a]) => {
         if (!alive) return;
@@ -129,18 +130,16 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
         setCanPost(connected);
         setQueuePost(connected && Boolean(q?.schedule?.queue_edits_by_default));
       })
-      .catch(() => undefined);
+      .catch((e) => alive && notify('error', 'Posting options did not load', errorText(e)));
     return () => {
       alive = false;
     };
-  }, [apiBase]);
+  }, [apiBase, notify]);
 
   useEffect(() => {
     let alive = true;
-    fetch(`${apiBase}/api/library/${encodeURIComponent(clip.id)}/edit`)
-      .then(async (r) => {
-        const data = await r.json();
-        if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
+    requestJson(`${apiBase}/api/library/${encodeURIComponent(clip.id)}/edit`)
+      .then((data) => {
         if (alive) {
           setOpts(data);
           setDraft({ ...(data.current || {}) });
@@ -148,7 +147,7 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
           else setTab('look');
         }
       })
-      .catch((e) => alive && setLoadError(e instanceof Error ? e.message : String(e)));
+      .catch((e) => alive && setLoadError(errorText(e)));
     return () => {
       alive = false;
       if (pollRef.current) window.clearInterval(pollRef.current);
@@ -185,7 +184,11 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
     a.setAttribute('src', `${apiBase}/api/previews/music/${id}`);
     a.addEventListener('ended', () => setPlaying(null), { once: true });
     setPlaying(id);
-    a.play().catch(() => setPlaying(null));
+    a.play().catch((e) => {
+      if (e?.name === 'AbortError') return; // stopped or switched before it began
+      setPlaying(null);
+      notify('error', 'Could not play this music', 'Check that the backend is on, then press play again.');
+    });
   };
 
   const save = async () => {
@@ -196,13 +199,11 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
       // nothing to re-make: just queue the clip as it is
       setBusy(true);
       try {
-        const r = await fetch(`${apiBase}/api/post-queue`, {
+        const data = await requestJson(`${apiBase}/api/post-queue`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ clip_id: clip.id }),
         });
-        const data = await r.json();
-        if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
         if (data.draft_mode) {
           notify(
             'success',
@@ -216,7 +217,7 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
         }
         onClose();
       } catch (e) {
-        notify('error', 'Could not add it to the post queue', e instanceof Error ? e.message : String(e));
+        notify('error', 'Could not add it to the post queue', errorText(e));
       } finally {
         setBusy(false);
       }
@@ -230,16 +231,20 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
     setStage(trimChanged ? 'Re-making the clip with your new start and end...' : 'Re-making the clip with your changes...');
     if (queuePost) body.queue_post = true;
     try {
-      const r = await fetch(`${apiBase}/api/library/${encodeURIComponent(clip.id)}/edit`, {
+      await requestJson(`${apiBase}/api/library/${encodeURIComponent(clip.id)}/edit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
+      let missed = 0;
       pollRef.current = window.setInterval(async () => {
         try {
-          const st = await (await fetch(`${apiBase}/api/library/${encodeURIComponent(clip.id)}/edit/status`)).json();
+          const st = await requestJson(`${apiBase}/api/library/${encodeURIComponent(clip.id)}/edit/status`);
+          missed = 0;
+          if (st.status === 'idle') {
+            st.status = 'failed';
+            st.error = 'The backend restarted during the edit. Your old clip is unchanged. Save again to redo it.';
+          }
           if (st.stage) setStage(st.stage);
           if (st.status === 'done' || st.status === 'failed') {
             if (pollRef.current) window.clearInterval(pollRef.current);
@@ -258,16 +263,22 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
               );
               onDone(clip.id);
             } else {
-              notify('error', 'Could not re-make the clip', st.error || 'See the backend log for details.');
+              notify('error', 'Could not re-make the clip', st.error || NO_REASON);
             }
           }
-        } catch {
-          // keep polling; a hiccup is not a failure
+        } catch (e) {
+          // a hiccup is not a failure; about 15 s without an answer is
+          missed += 1;
+          if (missed < 10 || !pollRef.current) return;
+          window.clearInterval(pollRef.current);
+          pollRef.current = null;
+          setBusy(false);
+          notify('error', 'Could not re-make the clip', errorText(e));
         }
       }, 1500);
     } catch (e) {
       setBusy(false);
-      notify('error', 'Could not start the edit', e instanceof Error ? e.message : String(e));
+      notify('error', 'Could not start the edit', errorText(e));
     }
   };
 
@@ -330,7 +341,7 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
             {/* Current clip */}
             <div className="space-y-3">
               <div className="relative aspect-[9/16] max-h-[60vh] mx-auto bg-black rounded-xl overflow-hidden">
-                <video src={clip.videoUrl} controls playsInline className="w-full h-full object-contain" />
+                <video src={clip.videoUrl} onError={() => notify('error', 'This video could not be played', MEDIA_HELP)} controls playsInline className="w-full h-full object-contain" />
                 {busy && (
                   <div className="absolute inset-0 bg-slate-950/70 flex flex-col items-center justify-center gap-3 text-center p-4">
                     <Loader2 className="w-8 h-8 text-slate-300 animate-spin" />

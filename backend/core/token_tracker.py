@@ -18,7 +18,7 @@ from typing import Dict, Any, Tuple
 
 from core.config import STORAGE_DIR
 
-logger = logging.getLogger("autoshorts.tokens")
+logger = logging.getLogger("hookline.tokens")
 
 TOKEN_FILE = STORAGE_DIR / "user_tokens.json"
 INITIAL_TOKEN_QUOTA = 50_000

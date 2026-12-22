@@ -33,6 +33,7 @@ import type { ClipOutput } from '@/types';
 import { SUBTITLE_FONTS, SUBTITLE_REGISTRY, TEMPLATE_REGISTRY } from '@/lib/registries';
 import { fmtTime, useFilmstrip } from './TrimBar';
 import SmoothSlider from './SmoothSlider';
+import { MEDIA_HELP, NO_REASON, errorText, requestJson } from '@/lib/errors';
 
 // ------------------------------------------------------------------------------------------------
 // Types
@@ -334,10 +335,8 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
 
   useEffect(() => {
     let alive = true;
-    fetch(`${apiBase}/api/library/${encodeURIComponent(clip.id)}/studio`)
-      .then(async (r) => {
-        const d = await r.json();
-        if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+    requestJson(`${apiBase}/api/library/${encodeURIComponent(clip.id)}/studio`)
+      .then((d) => {
         if (!alive) return;
         setData(d);
         if (!d.editable) return;
@@ -352,7 +351,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
         setStyle({ ...d.current, hook_teaser: d.studio?.hook_teaser ?? d.current.hook_teaser, reel_format: Boolean(d.reel) });
         setTime(d.window[0]);
       })
-      .catch((e) => alive && setLoadError(e instanceof Error ? e.message : String(e)));
+      .catch((e) => alive && setLoadError(errorText(e)));
     return () => {
       alive = false;
       if (pollRef.current) window.clearInterval(pollRef.current);
@@ -439,7 +438,9 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
     if (!v) return;
     if (v.paused) {
       if (v.currentTime < trim[0] || v.currentTime >= trim[1] - 0.05) v.currentTime = trim[0];
-      void v.play();
+      void v.play().catch((e) => {
+        if (e?.name !== 'AbortError') notify('error', 'This video could not be played', MEDIA_HELP);
+      });
     } else v.pause();
   };
 
@@ -480,7 +481,11 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
     a.setAttribute('src', url);
     a.addEventListener('ended', () => setAudioPlaying(null), { once: true });
     setAudioPlaying(key);
-    void a.play().catch(() => setAudioPlaying(null));
+    void a.play().catch((e) => {
+      if (e?.name === 'AbortError') return; // stopped or switched before it began
+      setAudioPlaying(null);
+      notify('error', 'Could not play this sound', 'Check that the backend is on, then press play again.');
+    });
   };
 
   const uploadPicture = async (file: File) => {
@@ -488,9 +493,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
     try {
       const fd = new FormData();
       fd.append('file', file);
-      const r = await fetch(`${apiBase}/api/studio/assets`, { method: 'POST', body: fd });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+      const d = await requestJson(`${apiBase}/api/studio/assets`, { method: 'POST', body: fd });
       const at = clamp(tClip, 0, Math.max(0, clipLen - 0.5));
       const p: PictureLayer = {
         id: uid(), asset: d.asset, url: d.url, start: at, end: clipLen, x: 0.5, y: 0.35, w: 0.4, opacity: 1,
@@ -499,7 +502,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
       setPictures((l) => [...l, p]);
       setSelected(p.id);
     } catch (e) {
-      notify('error', 'Could not add the picture', e instanceof Error ? e.message : String(e));
+      notify('error', 'Could not add the picture', errorText(e));
     } finally {
       setUploading(false);
     }
@@ -693,16 +696,20 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
       },
     };
     try {
-      const r = await fetch(`${apiBase}/api/library/${encodeURIComponent(clip.id)}/edit`, {
+      await requestJson(`${apiBase}/api/library/${encodeURIComponent(clip.id)}/edit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+      let missed = 0;
       pollRef.current = window.setInterval(async () => {
         try {
-          const st = await (await fetch(`${apiBase}/api/library/${encodeURIComponent(clip.id)}/edit/status`)).json();
+          const st = await requestJson(`${apiBase}/api/library/${encodeURIComponent(clip.id)}/edit/status`);
+          missed = 0;
+          if (st.status === 'idle') {
+            st.status = 'failed';
+            st.error = 'The backend restarted during the edit. Your old clip is unchanged. Save again to redo it.';
+          }
           if (st.stage) setStage(st.stage);
           if (st.status === 'done' || st.status === 'failed') {
             if (pollRef.current) window.clearInterval(pollRef.current);
@@ -710,15 +717,21 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
             if (st.status === 'done') {
               notify('success', 'Studio render done', 'Your clip was re-made with every layer.');
               onDone(clip.id);
-            } else notify('error', 'Could not render the clip', st.error || 'See the backend log for details.');
+            } else notify('error', 'Could not render the clip', st.error || NO_REASON);
           }
-        } catch {
-          // keep polling
+        } catch (e) {
+          // a hiccup is not a failure; about 15 s without an answer is
+          missed += 1;
+          if (missed < 10 || !pollRef.current) return;
+          window.clearInterval(pollRef.current);
+          pollRef.current = null;
+          setBusy(false);
+          notify('error', 'Could not render the clip', errorText(e));
         }
       }, 1500);
     } catch (e) {
       setBusy(false);
-      notify('error', 'Could not start the render', e instanceof Error ? e.message : String(e));
+      notify('error', 'Could not start the render', errorText(e));
     }
   };
 
@@ -731,7 +744,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
     setAgentHistory((h) => [...h, { role: 'user', text: userLabel }]);
     if (trimmed) setAgentPrompt('');
     try {
-      const r = await fetch(`${apiBase}/api/library/${encodeURIComponent(clip.id)}/agent`, {
+      const res = await requestJson(`${apiBase}/api/library/${encodeURIComponent(clip.id)}/agent`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -751,8 +764,6 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
           api_key: aiProvider !== 'local' && apiKey ? apiKey : undefined,
         }),
       });
-      const res = await r.json();
-      if (!r.ok) throw new Error(res.detail || `HTTP ${r.status}`);
       const p: AgentPatch = res.patch || {};
 
       // Save undo snapshot before mutating Studio layers
@@ -816,7 +827,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
         });
       }
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = errorText(e);
       setAgentHistory((h) => [...h, { role: 'agent', text: `Could not apply edit: ${msg}` }]);
       notify('error', 'Reels Agent failed', msg);
     } finally {
@@ -1445,6 +1456,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
               >
                 <video
                   ref={videoRef}
+                  onError={() => notify('error', 'This video could not be played', MEDIA_HELP)}
                   src={`${apiBase}${data.source_url}`}
                   playsInline
                   preload="auto"

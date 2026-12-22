@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional
 
 from core.config import CLIPS_DIR
 
-logger = logging.getLogger("autoshorts.clip_library")
+logger = logging.getLogger("hookline.clip_library")
 
 _lock = threading.Lock()
 _job_labels: Dict[str, str] = {}

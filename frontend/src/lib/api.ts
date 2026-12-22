@@ -20,29 +20,15 @@ import {
   TrainingReadiness,
 } from '@/types';
 
-export const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+import { answerText, API_BASE, BACKEND_DOWN, request, requestJson, unreachableText, xhrText } from './errors';
 
-export const BACKEND_DOWN = `The backend at ${API_BASE} is not answering. Start it with .\\start.ps1, then try again.`;
+export { API_BASE, BACKEND_DOWN };
 
 async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const url = path.startsWith('http') ? path : `${API_BASE}${path}`;
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      ...init,
-      headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
-    });
-  } catch {
-    throw new Error(BACKEND_DOWN);
-  }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const detail = Array.isArray(data.detail)
-      ? data.detail.map((d: { msg?: string }) => d.msg).filter(Boolean).join('. ')
-      : data.detail;
-    throw new Error(detail || data.message || `The backend answered with an error (HTTP ${res.status}).`);
-  }
-  return data as T;
+  return requestJson<T>(path.startsWith('http') ? path : `${API_BASE}${path}`, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+  });
 }
 
 export async function uploadVideoFile(
@@ -71,20 +57,15 @@ export async function uploadVideoFile(
             filePath: res.filePath || res.file_path || res.path || '',
           });
         } catch {
-          reject(new Error('Invalid JSON response from server'));
+          reject(new Error('The upload finished, but the answer could not be read. Try the upload again.'));
         }
       } else {
-        try {
-          const errRes = JSON.parse(xhr.responseText);
-          reject(new Error(errRes.detail || errRes.message || `Upload failed with status ${xhr.status}`));
-        } catch {
-          reject(new Error(`Upload failed with status ${xhr.status}`));
-        }
+        reject(new Error(xhrText(xhr)));
       }
     };
 
     xhr.onerror = () => {
-      reject(new Error('Network error during file upload'));
+      void unreachableText().then((t) => reject(new Error(t)));
     };
 
     const formData = new FormData();
@@ -99,15 +80,10 @@ export async function uploadChatFile(
   const formData = new FormData();
   formData.append('file', file);
 
-  const res = await fetch(`${API_BASE}/api/upload-chat`, {
+  const res = await request(`${API_BASE}/api/upload-chat`, {
     method: 'POST',
     body: formData,
   });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: 'Failed to upload chat log' }));
-    throw new Error(err.detail || err.message || 'Failed to upload chat log');
-  }
 
   const data = await res.json();
   return {
@@ -120,17 +96,7 @@ export async function uploadChatFile(
 export async function uploadMomentScreenshot(file: File): Promise<{ fileId: string; filePath: string }> {
   const formData = new FormData();
   formData.append('file', file, file.name || 'screenshot.png');
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}/api/upload-screenshot`, { method: 'POST', body: formData });
-  } catch {
-    throw new Error('Could not reach the backend. Start it with .\\start.ps1 (or run.py in backend/) and try again.');
-  }
-  if (!res.ok) {
-    if (res.status === 404) throw new Error('The backend is missing the screenshot route. Restart run.py to load it.');
-    const err = await res.json().catch(() => ({ detail: 'Upload failed' }));
-    throw new Error(err.detail || err.message || 'Upload failed');
-  }
+  const res = await request(`${API_BASE}/api/upload-screenshot`, { method: 'POST', body: formData });
   const data = await res.json();
   return { fileId: data.file_id || data.fileId || '', filePath: data.file_path || data.filePath || '' };
 }
@@ -141,17 +107,7 @@ export async function uploadLogoFile(
   const formData = new FormData();
   formData.append('file', file);
 
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}/api/upload-logo`, { method: 'POST', body: formData });
-  } catch {
-    throw new Error('Could not reach the backend. Start it with .\\start.ps1 (or run.py in backend/) and try again.');
-  }
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: 'Failed to upload logo' }));
-    if (res.status === 404) throw new Error('The backend is missing the logo upload route. Restart run.py to load it.');
-    throw new Error(err.detail || err.message || 'Failed to upload logo');
-  }
+  const res = await request(`${API_BASE}/api/upload-logo`, { method: 'POST', body: formData });
   const data = await res.json();
   return { filePath: data.file_path || data.filePath || '', filename: data.filename || file.name };
 }
@@ -255,19 +211,7 @@ export async function listVideoJobs(): Promise<VideoJobRecord[]> {
 }
 
 export async function cancelVideoJob(jobId: string): Promise<void> {
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}/api/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
-  } catch {
-    throw new Error('Could not reach the backend. Start it with .\\start.ps1 (or run.py in backend/) and try again.');
-  }
-  if (!res.ok) {
-    if (res.status === 404 && !(await res.clone().text()).includes('Job not found')) {
-      throw new Error('The backend is missing the cancel route. Restart run.py to load it.');
-    }
-    const err = await res.json().catch(() => ({ detail: 'Could not cancel' }));
-    throw new Error(err.detail || 'Could not cancel');
-  }
+  await request(`${API_BASE}/api/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
 }
 
 export interface CookieTestResult {
@@ -375,11 +319,14 @@ export async function getLibrary(): Promise<{ folder: string; clips: LibraryClip
 }
 
 export async function deleteLibraryClip(clipId: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/library/${encodeURIComponent(clipId)}`, { method: 'DELETE' });
-  if (!res.ok && res.status !== 404) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `Delete failed (HTTP ${res.status})`);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api/library/${encodeURIComponent(clipId)}`, { method: 'DELETE' });
+  } catch {
+    throw new Error(await unreachableText());
   }
+  // already gone is fine
+  if (!res.ok && res.status !== 404) throw new Error(answerText(res.status, await res.json().catch(() => null)));
 }
 
 export async function deleteAllLibraryClips(): Promise<{ deleted: number; kept_live: number; failed: { id: string; title?: string; error: string }[] }> {

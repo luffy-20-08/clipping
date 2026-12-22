@@ -30,7 +30,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-logger = logging.getLogger("autoshorts.live_chat")
+logger = logging.getLogger("hookline.live_chat")
 
 BROWSER_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "

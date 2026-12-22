@@ -25,7 +25,7 @@ import yt_dlp.version
 from core.config import UPLOADS_DIR, COOKIES_FROM_BROWSER, MAX_DOWNLOAD_QUALITY, COOKIES_FILE, LIVE_CAPTURE_SECONDS
 from core.hardware import check_ffmpeg
 
-logger = logging.getLogger("autoshorts.downloader")
+logger = logging.getLogger("hookline.downloader")
 
 
 def detect_js_runtimes() -> Optional[Dict[str, Dict]]:

@@ -16,7 +16,7 @@ import numpy as np
 
 from pipeline.moment_finder import HOP, _smooth, loudness_db
 
-logger = logging.getLogger("autoshorts.teaser")
+logger = logging.getLogger("hookline.teaser")
 
 TEASER_SEC = 1.2
 MIN_LIFT_DB = 6.0        # the peak must stand out from the clip's normal level

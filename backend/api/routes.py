@@ -1571,7 +1571,7 @@ async def social_youtube_callback(code: str = "", state: str = "", error: str = 
 <body style="font-family:system-ui;background:#0b1530;color:#e6ecff;display:grid;place-items:center;height:100vh;margin:0">
 <div style="max-width:480px;padding:24px;border:1px solid {color};border-radius:12px">
 <h2 style="margin:0 0 8px;color:{color}">{'YouTube connected' if ok else 'Could not connect YouTube'}</h2>
-<p>{escape(msg)}</p></div><script>try{{window.opener&&window.opener.postMessage('autoshorts-social','*')}}catch(e){{}}</script>""")
+<p>{escape(msg)}</p></div><script>try{{window.opener&&window.opener.postMessage('hookline-social','*')}}catch(e){{}}</script>""")
 
 
 @router.post("/social/instagram/connect")

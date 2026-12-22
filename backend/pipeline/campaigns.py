@@ -8,7 +8,8 @@ Live campaign lists come from the public pages of two marketplaces (no login, no
     (/c/campaigns/<id>) adds per-platform payouts (min / max payout per clip).
   - Vyro: https://vyro.com/campaigns. The flight data holds {"initialPage": {"data": [...]}} with
     structured requirements: hashtags, FTC disclosure hashtags, subtitles required, min views per
-    clip, platforms, languages and source media links.
+    clip, platforms, languages and source media links. The page ignores ?page=N (always the first
+    12), so later pages come from the JSON its own "load more" uses: /api/campaigns?sort=newest&page=N.
   - ClipKontrast (Indian GTA / gaming creators, pays in rupees over UPI): a public JSON API.
     /api/earn/public/overview lists the campaigns with a rules list, required tag, rate, budget and
     status (open / soon / ended); /api/earn/public/campaigns/<id> adds the full brief and the
@@ -43,7 +44,7 @@ import httpx
 
 from core.config import STORAGE_DIR
 
-logger = logging.getLogger("autoshorts.campaigns")
+logger = logging.getLogger("hookline.campaigns")
 
 CAMPAIGNS_FILE = STORAGE_DIR / "campaigns.json"
 CACHE_SEC = 600
@@ -210,11 +211,13 @@ def parse_contentrewards_detail(page: str, cid: str) -> Dict[str, Any]:
 
 
 def parse_vyro_list(page: str) -> Tuple[List[Dict[str, Any]], Optional[int]]:
-    """(campaigns, next page number or None)"""
-    s = _flight(page)
+    """(campaigns, next page number or None) from the campaigns page or its JSON list"""
+    if page.lstrip().startswith("{"):
+        lists = [json.loads(page)]
+    else:
+        lists = [o.get("initialPage") or {} for o in _objects_with(_flight(page), "initialPage")]
     out, nxt = [], None
-    for o in _objects_with(s, "initialPage"):
-        ip = o.get("initialPage") or {}
+    for ip in lists:
         nxt = (((ip.get("meta") or {}).get("page")) or {}).get("next")
         for c in ip.get("data") or []:
             req = c.get("requirements") or {}
@@ -266,21 +269,27 @@ def _fetch_contentrewards() -> List[Dict[str, Any]]:
 
 
 def _fetch_vyro() -> List[Dict[str, Any]]:
-    out: List[Dict[str, Any]] = []
+    found: Dict[str, Dict[str, Any]] = {}
     url, pages = "https://vyro.com/campaigns", 0
     while url and pages < 5:
-        st, page = _http_get_text(url)
-        if st != 200:
-            if out:
-                break
-            raise RuntimeError(f"Vyro answered HTTP {st}")
-        got, nxt = parse_vyro_list(page)
-        out += got
+        try:
+            st, page = _http_get_text(url)
+            if st != 200:
+                raise RuntimeError(f"Vyro answered HTTP {st}")
+            got, nxt = parse_vyro_list(page)
+        except Exception as e:
+            if not found:
+                raise
+            logger.warning(f"Vyro: kept {len(found)} campaigns, the next page failed: {e}")
+            break
+        new = [c for c in got if c["id"] not in found]
+        found.update((c["id"], c) for c in new)
         pages += 1
-        url = f"https://vyro.com/campaigns?page={nxt}" if nxt and got else None
-    if not out:
+        # a page with nothing new means the site is repeating itself
+        url = f"https://vyro.com/api/campaigns?sort=newest&page={nxt}" if nxt and new else None
+    if not found:
         raise RuntimeError("Vyro changed its page; no campaigns could be read from it")
-    return out
+    return list(found.values())
 
 
 CK_BASE = "https://clipkontrast.com"

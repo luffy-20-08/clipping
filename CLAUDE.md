@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Hookline (called AutoShorts AI until December 2026; internal names such as `autoshorts-*` localStorage keys, `AUTOSHORTS_*` env vars and `autoshorts.*` loggers keep the old name on purpose, so saved settings survive): a local-first tool that turns long 16:9 videos/livestreams (local files or YouTube/Twitch/Kick URLs) into vertical 9:16 shorts with burned-in animated subtitles. Two apps:
+Hookline (internal names use `hookline` too; `layout.tsx` moves browser settings saved under the app's previous name to the `hookline` keys on first load): a local-first tool that turns long 16:9 videos/livestreams (local files or YouTube/Twitch/Kick URLs) into vertical 9:16 shorts with burned-in animated subtitles. Two apps:
 
 - `backend/` â€” FastAPI + FFmpeg + faster-whisper pipeline (Python, venv at `backend/venv`), port 8000.
 - `frontend/` â€” Next.js 16 / React 19 / Tailwind 4 dashboard, port 3000. It has its own git repo (`frontend/.git`); the project root is not a git repo.
@@ -28,7 +28,7 @@ npm run build    # next build --webpack
 npm run lint     # eslint
 ```
 
-Auto-reload is OFF by default (`AUTOSHORTS_DEV_RELOAD=1` turns it on): a reload kills running jobs, including hours-long live sessions. So backend edits only apply after restarting `run.py`, and you must not restart while a job is running (check `/api/jobs/<id>` / the backend log first).
+Auto-reload is OFF by default (`HOOKLINE_DEV_RELOAD=1` turns it on): a reload kills running jobs, including hours-long live sessions. So backend edits only apply after restarting `run.py`, and you must not restart while a job is running (check `/api/jobs/<id>` / the backend log first).
 
 Tests are standalone scripts, not pytest (pytest is not installed). Each one adds `backend/` to `sys.path` itself, so run them one file at a time with the venv Python:
 ```powershell
@@ -206,7 +206,7 @@ Chat and video are aligned by wall clock. Server-stamped chat (YouTube, Kick) is
 - Clipping.net sits behind Vercel's bot checkpoint (a JS challenge; don't try to get around it), so like the other link-only sites it is added by link and pasted rules.
 - Other sites (ClipAffiliates answers 403 to scripts, Elev8or, Discord posts): `POST /api/campaigns/import` takes a link and/or pasted rules and reads the page text when the site allows it.
 - `parse_rules` reads length ranges, #hashtags, @mentions, captions required, no watermark, Discord, source links and rule-like sentences. `build_rules` merges structured fields, then parsed text, then the user's own edits (`user_rules`, where `null` drops a rule; `reset_rules`). Saved campaigns live in `storage/campaigns.json`.
-- Applying: the dashboard keeps the picked campaign (localStorage `autoshorts-campaign`) and sends `ProcessRequest.campaign_id`. `execute_background_task` calls `bind_job`, keeps the min/max length inside the campaign's (`fit_length`) and drops the watermark when the campaign forbids one. `render_highlight_clip` calls `stamp_clip`, which writes a `campaign` block into the clip sidecar (rules plus a `checks` checklist shown on gallery cards) and puts the campaign's hashtags first. `post_queue._text_for` adds the required tags, @mentions and caption text (`post_text_for`) and only posts to the campaign's platforms. The post still has to be submitted on the campaign's site; the UI links to it.
+- Applying: the dashboard keeps the picked campaign (localStorage `hookline-campaign`) and sends `ProcessRequest.campaign_id`. `execute_background_task` calls `bind_job`, keeps the min/max length inside the campaign's (`fit_length`) and drops the watermark when the campaign forbids one. `render_highlight_clip` calls `stamp_clip`, which writes a `campaign` block into the clip sidecar (rules plus a `checks` checklist shown on gallery cards) and puts the campaign's hashtags first. `post_queue._text_for` adds the required tags, @mentions and caption text (`post_text_for`) and only posts to the campaign's platforms. The post still has to be submitted on the campaign's site; the UI links to it.
 - Test: `backend/tests/test_campaigns.py` (fake pages, temporary storage).
 
 **Insights** (shown on the Agent overview, `components/agent/OverviewDashboard.tsx`, `GET /api/social/insights[?refresh=true]`, `pipeline/social_insights.py`). With several accounts, each one is read separately (`accounts` list, one card each). The platform's top level adds the totals up and merges the posts; each row has `account_id` / `account`.
@@ -258,7 +258,7 @@ Adding or renaming a template or subtitle style means touching several places th
 ## UI design rules ("road sign")
 
 - Neutral asphalt greys plus one sign yellow (`--sign`, dark ink `--sign-ink` on top) for the main action, the current tab and the overview plate. Green = done, blue = info, amber = needs a look, red = stop. No gradients, glows or second accent colour.
-- `globals.css` is generated: edit `frontend/scripts/gen_theme.js` and run `node scripts/gen_theme.js`. It maps the normal Tailwind colours onto this palette for light and dark (localStorage `autoshorts-theme`, default system). Avoid hex classes.
+- `globals.css` is generated: edit `frontend/scripts/gen_theme.js` and run `node scripts/gen_theme.js`. It maps the normal Tailwind colours onto this palette for light and dark (localStorage `hookline-theme`, default system). Avoid hex classes.
 - Use the shared classes: `.panel`, `.btn` + `.btn-main` / `.btn-line` / `.btn-bare` / `.btn-stop` / `.btn-sm`, `.plate`, `.field`, `.sign-type` (Bahnschrift headings).
 - Top navigation on desktop, a five-item bottom bar on phones. Check 390 px width for sideways scrolling.
 - Plain wording in headings and buttons. Error messages say what happened and what to do next.

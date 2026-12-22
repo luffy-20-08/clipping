@@ -12,6 +12,7 @@ import { FeatureTable } from './features';
 import { ReadinessTargets, SampleFolders } from './readiness';
 import { EmptyNote, ErrorNote, Panel, Skeleton, Spinner, Switch } from './ui';
 import { useLoad } from './useLoad';
+import { errorText } from '@/lib/errors';
 
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 const NONE = <span className="text-slate-500">No data</span>;
@@ -167,7 +168,7 @@ export default function AnalysisWorkspace() {
       );
       await reload();
     } catch (e) {
-      notify('error', 'Could not measure the Reels', e instanceof Error ? e.message : String(e));
+      notify('error', 'Could not measure the Reels', errorText(e));
     } finally {
       setBusy(null);
     }
@@ -181,7 +182,7 @@ export default function AnalysisWorkspace() {
       else notify('error', 'No new numbers', r.instagram_message || 'Connect Instagram in Settings first.');
       await reload();
     } catch (e) {
-      notify('error', 'Could not get the numbers', e instanceof Error ? e.message : String(e));
+      notify('error', 'Could not get the numbers', errorText(e));
     } finally {
       setBusy(null);
     }

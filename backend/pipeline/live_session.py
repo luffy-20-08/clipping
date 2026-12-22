@@ -42,7 +42,7 @@ from pipeline.live_recorder import LiveRecorder
 from pipeline.live_spike_detector import BASELINE_SEC, WINDOW_SEC, LiveSpikeDetector, Spike
 from core.clip_library import save_recording, set_job_label
 
-logger = logging.getLogger("autoshorts.live_session")
+logger = logging.getLogger("hookline.live_session")
 
 # job_id -> stop flag, so POST /api/jobs/{id}/stop can end a running live session.
 _STOP_FLAGS: Dict[str, threading.Event] = {}

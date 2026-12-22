@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Optional
 
 from core.config import STORAGE_DIR, get_ig_daily_cap, get_ig_draft_mode_default, redact_secrets
 
-logger = logging.getLogger("autoshorts.post_queue")
+logger = logging.getLogger("hookline.post_queue")
 
 QUEUE_FILE = STORAGE_DIR / "post_queue.json"
 SLOT_GRACE_MIN = 30

@@ -19,6 +19,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { errorText, requestJson } from '@/lib/errors';
+import { ErrorNote } from '@/components/agent/ui';
 
 /** Rules a campaign's clips follow (backend pipeline/campaigns.py build_rules). */
 export interface CampaignRules {
@@ -155,10 +157,7 @@ const input =
   'w-full bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[var(--sign)]';
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...init });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
-  return data as T;
+  return requestJson<T>(url, { headers: { 'Content-Type': 'application/json' }, ...init });
 }
 
 /** Short list of the rules, for the dashboard chip and the cards. */
@@ -198,7 +197,7 @@ export default function Campaigns({ apiBase, notify, activeId, onUse }: Campaign
   const [tab, setTab] = useState<'find' | 'mine'>('find');
   const [browse, setBrowse] = useState<{ campaigns: Campaign[]; sources: Source[]; updated_at: string } | null>(null);
   const [saved, setSaved] = useState<Campaign[]>([]);
-  const [offline, setOffline] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState('');
   const [platform, setPlatform] = useState<PlatformFilter>('all');
@@ -213,10 +212,10 @@ export default function Campaigns({ apiBase, notify, activeId, onUse }: Campaign
   const loadSaved = useCallback(async () => {
     try {
       setSaved((await call<{ campaigns: Campaign[] }>(`${apiBase}/api/campaigns/saved`)).campaigns);
-    } catch {
-      /* the browse call reports offline */
+    } catch (e) {
+      notify('error', 'My campaigns did not load', errorText(e));
     }
-  }, [apiBase]);
+  }, [apiBase, notify]);
 
   const load = useCallback(
     async (refresh: boolean) => {
@@ -227,9 +226,9 @@ export default function Campaigns({ apiBase, notify, activeId, onUse }: Campaign
           loadSaved(),
         ]);
         setBrowse(b);
-        setOffline(false);
-      } catch {
-        setOffline(true);
+        setLoadError(null);
+      } catch (e) {
+        setLoadError(errorText(e));
       } finally {
         setLoading(false);
       }
@@ -275,7 +274,7 @@ export default function Campaigns({ apiBase, notify, activeId, onUse }: Campaign
       }
       await loadSaved();
     } catch (e) {
-      notify('error', 'That did not work', e instanceof Error ? e.message : String(e));
+      notify('error', 'That did not work', errorText(e));
     } finally {
       setBusy(null);
     }
@@ -296,7 +295,7 @@ export default function Campaigns({ apiBase, notify, activeId, onUse }: Campaign
       setOpenId(c.id);
       notify('success', 'Campaign added', c.import_note || 'Check the rules it found and fix anything that is off.');
     } catch (e) {
-      notify('error', 'Could not add the campaign', e instanceof Error ? e.message : String(e));
+      notify('error', 'Could not add the campaign', errorText(e));
     } finally {
       setBusy(null);
     }
@@ -307,17 +306,15 @@ export default function Campaigns({ apiBase, notify, activeId, onUse }: Campaign
       active ? 'bg-blue-600 text-white border-[var(--sign)]' : 'bg-slate-950/60 text-slate-400 hover:text-slate-100 border-slate-800'
     }`;
 
-  if (offline && !browse) {
-    return (
-      <p className="text-sm text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl p-6">
-        Could not reach the backend. Start it with <span className="font-mono text-xs">.\start.ps1</span> (or{' '}
-        <span className="font-mono text-xs">backend\venv\Scripts\python.exe backend\run.py</span>) and press Refresh.
-      </p>
-    );
+  if (loadError && !browse) {
+    return <ErrorNote title="Could not load the campaigns" message={loadError} onRetry={() => void load(true)} />;
   }
 
   return (
     <div className="space-y-8">
+      {loadError && (
+        <ErrorNote title="Could not refresh the campaigns" message={<>{loadError} The list below is from the last time it worked.</>} onRetry={() => void load(true)} />
+      )}
       {/* Sources */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {(browse?.sources || []).map((s) => (
@@ -684,7 +681,7 @@ function CampaignDetail({
         setC(x);
         setDraft(draftOf(x));
       })
-      .catch((e) => !gone && setErr(e instanceof Error ? e.message : String(e)));
+      .catch((e) => !gone && setErr(errorText(e)));
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
     return () => {
@@ -721,7 +718,7 @@ function CampaignDetail({
       notify('success', reset ? 'Rules reset to what the campaign says' : 'Rules saved', 'New clips for this campaign follow them.');
       return { ...c, ...x };
     } catch (e) {
-      notify('error', 'Could not save the rules', e instanceof Error ? e.message : String(e));
+      notify('error', 'Could not save the rules', errorText(e));
       return null;
     } finally {
       setSaving(false);
@@ -971,7 +968,7 @@ function CampaignDetail({
                       onChanged();
                       onClose();
                     } catch (e) {
-                      notify('error', 'Could not remove it', e instanceof Error ? e.message : String(e));
+                      notify('error', 'Could not remove it', errorText(e));
                     }
                   }}
                   className="ml-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs text-slate-400 hover:text-rose-300 hover:bg-rose-500/10 cursor-pointer"

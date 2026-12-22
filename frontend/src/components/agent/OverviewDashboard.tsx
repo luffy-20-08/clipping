@@ -20,6 +20,7 @@ import { FeatureTable } from './features';
 import { ReadinessCounts, ReadinessTargets, ReelStrip, SampleFolders } from './readiness';
 import { QueueApprovalCard, ReelDraftCard, RuleCard, RuleText, needsReview, queueNeedsApproval } from './reviews';
 import { useLoad } from './useLoad';
+import { errorText } from '@/lib/errors';
 
 const SHOWN = 2;
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
@@ -51,7 +52,7 @@ export default function OverviewDashboard() {
       }
       await reloadAll();
     } catch (e) {
-      notify('error', 'Could not update', e instanceof Error ? e.message : String(e));
+      notify('error', 'Could not update', errorText(e));
     } finally {
       setSyncing(false);
     }

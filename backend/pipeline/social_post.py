@@ -44,7 +44,7 @@ from core.config import (
     update_dotenv_keys,
 )
 
-logger = logging.getLogger("autoshorts.social_post")
+logger = logging.getLogger("hookline.social_post")
 
 ACCOUNTS_FILE = STORAGE_DIR / "social_accounts.json"
 IG_ENV_META_FILE = STORAGE_DIR / "ig_env_meta.json"
@@ -105,7 +105,7 @@ CLIENT_KEYS = {"client_id": "YOUTUBE_CLIENT_ID", "client_secret": "YOUTUBE_CLIEN
 
 def _secrets_in_env() -> bool:
     """False only for tests with their own storage folder and no .env of their own."""
-    return bool(os.getenv("AUTOSHORTS_DOTENV_PATH")) or not os.getenv("BACKEND_BASE_DIR")
+    return bool(os.getenv("HOOKLINE_DOTENV_PATH")) or not os.getenv("BACKEND_BASE_DIR")
 
 
 def _secret_key(account_id: Any, field: str) -> str:

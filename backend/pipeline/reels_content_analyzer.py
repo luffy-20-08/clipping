@@ -38,7 +38,7 @@ from core.config import (
     redact_secrets,
 )
 
-logger = logging.getLogger("autoshorts.reels_content_analyzer")
+logger = logging.getLogger("hookline.reels_content_analyzer")
 
 _SAFE_POST_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _PTS_TIME_RE = re.compile(r"pts_time:([0-9]+(?:\.[0-9]+)?)")

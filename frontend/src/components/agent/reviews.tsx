@@ -15,6 +15,7 @@ import type { DraftsQuota, QueueItem, ReelDraft, ReelsRulesResponse, RuleItem } 
 import { useAgent } from './AgentContext';
 import { BACKEND_URL } from './constants';
 import { Spinner } from './ui';
+import { errorText } from '@/lib/errors';
 
 /** Drafts that still need a yes or no. Approved ones are on their way and no longer wait for the user. */
 export const needsReview = (d: ReelDraft) => d.status === 'draft' || d.status === 'failed';
@@ -52,7 +53,7 @@ function useBusy() {
     try {
       await fn();
     } catch (e) {
-      notify('error', failTitle, e instanceof Error ? e.message : String(e));
+      notify('error', failTitle, errorText(e));
     } finally {
       setBusy(null);
     }

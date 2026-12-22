@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from core.config import STORAGE_DIR, get_ig_daily_cap, redact_secrets
 
-logger = logging.getLogger("autoshorts.reels_publisher")
+logger = logging.getLogger("hookline.reels_publisher")
 
 PUBLISH_LOG_CSV_COLUMNS = [
     "id",

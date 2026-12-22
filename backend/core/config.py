@@ -10,7 +10,7 @@ _DEFAULT_DOTENV = PROJECT_ROOT / ".env"
 
 def load_dotenv(dotenv_path: Optional[Path] = None, override: bool = False) -> None:
     """Loads key=value pairs from .env into os.environ without logging or printing secrets."""
-    path = Path(dotenv_path or os.getenv("AUTOSHORTS_DOTENV_PATH") or _DEFAULT_DOTENV)
+    path = Path(dotenv_path or os.getenv("HOOKLINE_DOTENV_PATH") or _DEFAULT_DOTENV)
     if not path.is_file():
         return
     try:
@@ -35,12 +35,12 @@ def load_dotenv(dotenv_path: Optional[Path] = None, override: bool = False) -> N
         pass
 
 
-if os.getenv("AUTOSHORTS_DOTENV_PATH") or not os.getenv("BACKEND_BASE_DIR"):
+if os.getenv("HOOKLINE_DOTENV_PATH") or not os.getenv("BACKEND_BASE_DIR"):
     load_dotenv()
 
 
 def active_dotenv_path() -> Path:
-    return Path(os.getenv("AUTOSHORTS_DOTENV_PATH") or _DEFAULT_DOTENV)
+    return Path(os.getenv("HOOKLINE_DOTENV_PATH") or _DEFAULT_DOTENV)
 
 
 def update_dotenv_keys(updates: Dict[str, str], dotenv_path: Optional[Path] = None) -> bool:

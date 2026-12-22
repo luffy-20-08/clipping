@@ -45,7 +45,7 @@ os.environ["BACKEND_BASE_DIR"] = str(TMP_ROOT / "backend")
 os.environ["CLIPS_DIR"] = str(TMP_ROOT / "Clips")
 os.environ["SAMPLES_DIR"] = str(TMP_ROOT / "samples")
 os.environ["RULES_MD_PATH"] = str(TMP_ROOT / "RULES.md")
-os.environ["AUTOSHORTS_DOTENV_PATH"] = str(DOTENV_PATH)
+os.environ["HOOKLINE_DOTENV_PATH"] = str(DOTENV_PATH)
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_DIR.parent

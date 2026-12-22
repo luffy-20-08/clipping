@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2, Loader2, Radio, Scissors, SkipForward, XCircle } from 'lucide-react';
 import { SUBTITLE_FONTS, SUBTITLE_REGISTRY, TEMPLATE_REGISTRY } from '@/lib/registries';
 import { fmtTime } from './TrimBar';
+import { NO_REASON, errorText, requestJson } from '@/lib/errors';
 
 interface Mark {
   id: string;
@@ -73,9 +74,7 @@ export default function LiveTimeline({ apiBase, jobId, live, onClipMade, notify 
 
   const load = useCallback(async () => {
     try {
-      const r = await fetch(`${base}/timeline`);
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+      const d = await requestJson(`${base}/timeline`);
       setData(d);
       setError(null);
       for (const m of d.manual as ManualReq[]) {
@@ -91,12 +90,12 @@ export default function LiveTimeline({ apiBase, jobId, live, onClipMade, notify 
           onClipMade?.(m.clip_id);
         } else if (m.status === 'failed') {
           announced.current.add(m.id);
-          notify?.('error', 'Could not make your clip', m.error || 'See the backend log for details.');
+          notify?.('error', 'Could not make your clip', m.error || NO_REASON);
         }
       }
       loadedOnce.current = true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     }
   }, [base, notify, onClipMade]);
 
@@ -220,17 +219,15 @@ export default function LiveTimeline({ apiBase, jobId, live, onClipMade, notify 
     if (!sel || sending) return;
     setSending(true);
     try {
-      const r = await fetch(`${base}/clip`, {
+      await requestJson(`${base}/clip`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ start: sel[0], end: sel[1], template, subtitle_style: style }),
       });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
       notify?.('info', 'Making your clip', `${fmtTime(sel[0], false)} to ${fmtTime(sel[1], false)}. It shows up with the other clips when ready.`);
       await load();
     } catch (e) {
-      notify?.('error', 'Could not start the clip', e instanceof Error ? e.message : String(e));
+      notify?.('error', 'Could not start the clip', errorText(e));
     } finally {
       setSending(false);
     }
@@ -342,6 +339,7 @@ export default function LiveTimeline({ apiBase, jobId, live, onClipMade, notify 
               <video
                 key={previewKey}
                 ref={videoRef}
+                onError={() => notify?.('error', 'The preview could not be played', 'This part may not be saved yet. Wait a few seconds or pick another part. If it stays like this, check that the backend is on.')}
                 src={`${base}/preview?start=${view[0].toFixed(1)}&end=${view[1].toFixed(1)}`}
                 controls
                 playsInline

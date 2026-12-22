@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core.config import STORAGE_DIR
 
-logger = logging.getLogger("autoshorts.studio")
+logger = logging.getLogger("hookline.studio")
 
 W, H = 1080, 1920
 ASSETS_DIR = STORAGE_DIR / "uploads" / "studio"

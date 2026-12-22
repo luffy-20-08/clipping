@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core.config import STORAGE_DIR
 
-logger = logging.getLogger("autoshorts.thumbnail_studio")
+logger = logging.getLogger("hookline.thumbnail_studio")
 
 STUDIO_DIR = STORAGE_DIR / "thumbnails"
 STYLES = ("band", "headline", "sticker")

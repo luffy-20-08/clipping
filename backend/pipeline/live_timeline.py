@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Optional
 
 from core.config import EDIT_PAD_SEC, STORAGE_DIR
 
-logger = logging.getLogger("autoshorts.live_timeline")
+logger = logging.getLogger("hookline.live_timeline")
 
 CACHE_DIR = STORAGE_DIR / "timeline_cache"
 MAX_PREVIEW_SEC = 180.0

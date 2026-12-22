@@ -44,6 +44,7 @@ import {
   toClipOutput,
   type SelectedVideo,
 } from './constants';
+import { BACKEND_RESTARTED, NO_REASON, errorText, requestJson } from '@/lib/errors';
 
 type StudioTab = 'create' | 'library' | 'queue' | 'thumbnails' | 'campaigns';
 
@@ -108,8 +109,8 @@ export default function StudioWorkspace() {
   const setActiveCampaign = useCallback((c: CampaignPick | null) => {
     setActiveCampaignState(c);
     try {
-      if (c) localStorage.setItem('autoshorts-campaign', JSON.stringify(c));
-      else localStorage.removeItem('autoshorts-campaign');
+      if (c) localStorage.setItem('hookline-campaign', JSON.stringify(c));
+      else localStorage.removeItem('hookline-campaign');
     } catch {
       // ignore
     }
@@ -118,12 +119,12 @@ export default function StudioWorkspace() {
   useEffect(() => {
     const t = window.setTimeout(() => {
       try {
-        const raw = localStorage.getItem('autoshorts-campaign');
+        const raw = localStorage.getItem('hookline-campaign');
         if (raw) setActiveCampaignState(JSON.parse(raw));
-        let sid = sessionStorage.getItem('autoshorts_session_id');
+        let sid = sessionStorage.getItem('hookline_session_id');
         if (!sid) {
           sid = `sess_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-          sessionStorage.setItem('autoshorts_session_id', sid);
+          sessionStorage.setItem('hookline_session_id', sid);
         }
         sessionIdRef.current = sid;
       } catch {
@@ -140,7 +141,7 @@ export default function StudioWorkspace() {
       setLibraryFolder(lib.folder);
       setLibraryError(null);
     } catch (e) {
-      setLibraryError(e instanceof Error ? e.message : String(e));
+      setLibraryError(errorText(e));
     } finally {
       setLibraryLoading(false);
     }
@@ -210,7 +211,7 @@ export default function StudioWorkspace() {
                   live: d.live ?? s.live,
                   title: s.title || d.live?.title || '',
                   startedAt: s.startedAt || (d.live?.started_at ?? 0) * 1000,
-                  error: d.status === 'failed' ? d.error_message || d.error || undefined : undefined,
+                  error: d.status === 'failed' ? d.error_message || d.error || NO_REASON : undefined,
                   stopping: d.status === 'live_recording' ? s.stopping : false,
                 }
               : s
@@ -229,6 +230,10 @@ export default function StudioWorkspace() {
           if (r.status === 404 && !stopped) {
             es.close();
             liveEsRef.current.delete(jobId);
+            setLiveSessions((prev) =>
+              prev.map((s) => (s.jobId === jobId ? { ...s, status: 'failed', stopping: false, error: BACKEND_RESTARTED } : s))
+            );
+            notify('error', `${title || 'Live session'} stopped`, BACKEND_RESTARTED);
             void refreshLibrary();
             return;
           }
@@ -274,6 +279,9 @@ export default function StudioWorkspace() {
           const r = await fetch(`${BACKEND_URL}/api/jobs/${jobId}`);
           if (r.status === 404) {
             stop();
+            setVideoJobs((prev) => prev.map((v) => (v.jobId === jobId ? { ...v, status: 'failed', error: BACKEND_RESTARTED } : v)));
+            notify('error', `${item.title || 'Video'} stopped`, BACKEND_RESTARTED);
+            void refreshLibrary();
             return;
           }
           if (!r.ok) return;
@@ -295,7 +303,7 @@ export default function StudioWorkspace() {
         const clips = (d.clips || []).map(toClipOutput);
         if (seen >= 0 && clips.length > seen) void refreshLibrary();
         seen = clips.length;
-        const err = d.status === 'failed' ? d.error_message || d.error || 'Processing failed.' : undefined;
+        const err = d.status === 'failed' ? d.error_message || d.error || NO_REASON : undefined;
         setVideoJobs((prev) =>
           prev.map((v) =>
             v.jobId === jobId
@@ -347,7 +355,7 @@ export default function StudioWorkspace() {
       stage: r.stage,
       clips: (r.clips || []).map(toClipOutput),
       startedAt: r.started_at * 1000,
-      error: r.status === 'failed' ? r.error_message || r.error || undefined : undefined,
+      error: r.status === 'failed' ? r.error_message || r.error || NO_REASON : undefined,
     });
 
     const syncAll = async () => {
@@ -406,7 +414,7 @@ export default function StudioWorkspace() {
           return next.sort((a, b) => b.startedAt - a.startedAt);
         });
       } catch (e) {
-        setJobsError(e instanceof Error ? e.message : String(e));
+        setJobsError(errorText(e));
       }
     };
 
@@ -436,8 +444,7 @@ export default function StudioWorkspace() {
       notify('success', 'Video ready', file.name);
     } catch (err) {
       setErrorMessage({
-        message: err instanceof Error ? err.message : 'File upload failed',
-        actionable: 'Check that the backend is on, then try again.',
+        message: errorText(err),
       });
       setSelectedVideo(null);
     } finally {
@@ -460,7 +467,7 @@ export default function StudioWorkspace() {
       notify('success', 'Video ready');
     } catch (err) {
       setErrorMessage({
-        message: err instanceof Error ? err.message : 'Invalid local path',
+        message: errorText(err),
         actionable: 'Check the path. It should end in .mp4, .mkv or .mov.',
       });
       setSelectedVideo(null);
@@ -562,7 +569,7 @@ export default function StudioWorkspace() {
     };
 
     try {
-      const response = await fetch(`${BACKEND_URL}/api/process`, {
+      const data = await requestJson(`${BACKEND_URL}/api/process`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -570,13 +577,8 @@ export default function StudioWorkspace() {
         },
         body: JSON.stringify(payload),
       });
-      if (!response.ok) {
-        const errJson = await response.json().catch(() => ({}));
-        throw new Error(errJson.detail || `Server responded with HTTP ${response.status}`);
-      }
-      const data = await response.json();
       const jobId = data.job_id || data.jobId;
-      if (!jobId) throw new Error('Backend failed to return a job ID.');
+      if (!jobId) throw new Error('The backend did not start the job. Try again. If it happens again, restart the backend.');
 
       watchVideoJob(jobId, {
         jobId,
@@ -591,7 +593,7 @@ export default function StudioWorkspace() {
       setMoments(EMPTY_MOMENTS);
       notify('success', 'Started', 'You can follow it under Jobs and add another video.');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to start job';
+      const msg = errorText(err);
       setErrorMessage({ message: msg, actionable: failureAdvice(msg) });
       notify('error', 'Could not start', msg);
     } finally {
@@ -611,7 +613,7 @@ export default function StudioWorkspace() {
       void refreshLibrary();
       notify('info', 'Job cancelled');
     } catch (e) {
-      notify('error', 'Cancel failed', e instanceof Error ? e.message : String(e));
+      notify('error', 'Cancel failed', errorText(e));
     }
   };
 
@@ -622,7 +624,7 @@ export default function StudioWorkspace() {
       notify('success', 'Stopping', 'The last clips are being finished.');
     } catch (e) {
       setLiveSessions((prev) => prev.map((s) => (s.jobId === jobId ? { ...s, stopping: false } : s)));
-      notify('error', 'Stop failed', e instanceof Error ? e.message : String(e));
+      notify('error', 'Stop failed', errorText(e));
     }
   };
 
@@ -635,7 +637,7 @@ export default function StudioWorkspace() {
       setLibraryClips((prev) => prev.filter((c) => c.id !== id));
       notify('success', 'Clip deleted');
     } catch (e) {
-      notify('error', 'Delete failed', e instanceof Error ? e.message : String(e));
+      notify('error', 'Delete failed', errorText(e));
     }
   };
 
@@ -647,7 +649,7 @@ export default function StudioWorkspace() {
       await refreshLibrary();
       notify('success', `Deleted ${r.deleted} clips`);
     } catch (e) {
-      notify('error', 'Delete failed', e instanceof Error ? e.message : String(e));
+      notify('error', 'Delete failed', errorText(e));
     } finally {
       setDeletingAll(false);
       setDeleteAllStep(0);
@@ -663,7 +665,7 @@ export default function StudioWorkspace() {
       });
       notify('success', 'Draft ready', `Check “${draft.title || clip.title}” on the Publish page.`);
     } catch (e) {
-      notify('error', 'Draft not made', e instanceof Error ? e.message : String(e));
+      notify('error', 'Draft not made', errorText(e));
     }
   };
 
@@ -707,7 +709,7 @@ export default function StudioWorkspace() {
     try {
       await openClipsFolder();
     } catch (e) {
-      notify('error', 'Could not open the folder', e instanceof Error ? e.message : String(e));
+      notify('error', 'Could not open the folder', errorText(e));
     }
   };
 

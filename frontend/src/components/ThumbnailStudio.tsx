@@ -16,6 +16,8 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import { errorText, requestJson, unreachableText, xhrText } from '@/lib/errors';
+import { useAgent } from '@/components/agent/AgentContext';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
 
@@ -62,6 +64,7 @@ const STEPS = [
 ];
 
 function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+  const { notify } = useAgent();
   const [done, setDone] = useState(false);
   return (
     <button
@@ -72,7 +75,7 @@ function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) 
           setDone(true);
           setTimeout(() => setDone(false), 1400);
         } catch {
-          // clipboard blocked: nothing to do
+          notify('error', 'Could not copy', 'Select the text and press Ctrl+C.');
         }
       }}
       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-200 transition cursor-pointer shrink-0"
@@ -116,9 +119,7 @@ export default function ThumbnailStudio({ aiProvider, apiKey, onOpenSettings, no
     if (pollRef.current) window.clearInterval(pollRef.current);
     pollRef.current = window.setInterval(async () => {
       try {
-        const res = await fetch(`${API}/api/thumbnails/${packId}`);
-        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`);
-        const data: Pack = await res.json();
+        const data = await requestJson<Pack>(`${API}/api/thumbnails/${packId}`);
         setPack(data);
         if (data.status !== 'working') {
           if (pollRef.current) window.clearInterval(pollRef.current);
@@ -127,13 +128,7 @@ export default function ThumbnailStudio({ aiProvider, apiKey, onOpenSettings, no
         }
       } catch (e) {
         if (pollRef.current) window.clearInterval(pollRef.current);
-        setError(
-          e instanceof Error && e.message.includes('fetch')
-            ? 'Lost the connection to the backend. Is it still running?'
-            : e instanceof Error
-            ? e.message
-            : String(e)
-        );
+        setError(errorText(e));
       }
     }, 1200);
   };
@@ -165,8 +160,8 @@ export default function ThumbnailStudio({ aiProvider, apiKey, onOpenSettings, no
     xhr.onload = () => {
       setUploadPct(null);
       try {
+        if (xhr.status >= 300) throw new Error(xhrText(xhr));
         const data = JSON.parse(xhr.responseText);
-        if (xhr.status >= 300) throw new Error(data.detail || `HTTP ${xhr.status}`);
         setPack({
           pack_id: data.pack_id,
           status: 'working',
@@ -183,12 +178,12 @@ export default function ThumbnailStudio({ aiProvider, apiKey, onOpenSettings, no
         });
         poll(data.pack_id);
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        setError(errorText(e));
       }
     };
     xhr.onerror = () => {
       setUploadPct(null);
-      setError('Could not reach the backend. Start it with: cd backend; .\\venv\\Scripts\\python.exe run.py');
+      void unreachableText().then(setError);
     };
     xhr.send(form);
   };
@@ -198,13 +193,11 @@ export default function ThumbnailStudio({ aiProvider, apiKey, onOpenSettings, no
     const text = (edits[t.name] ?? t.text).trim();
     setRedoing(t.name);
     try {
-      const res = await fetch(`${API}/api/thumbnails/${pack.pack_id}/redo`, {
+      const data = await requestJson(`${API}/api/thumbnails/${pack.pack_id}/redo`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: t.name, text }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
       setPack((p) => (p ? { ...p, thumbnails: p.thumbnails.map((x) => (x.name === t.name ? data : x)) } : p));
       setEdits((e) => {
         const next = { ...e };
@@ -212,7 +205,7 @@ export default function ThumbnailStudio({ aiProvider, apiKey, onOpenSettings, no
         return next;
       });
     } catch (e) {
-      notify('error', 'Could not redo the thumbnail', e instanceof Error ? e.message : String(e));
+      notify('error', 'Could not redo the thumbnail', errorText(e));
     } finally {
       setRedoing(null);
     }

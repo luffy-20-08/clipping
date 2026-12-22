@@ -28,7 +28,7 @@ import httpx
 
 from core.config import GEMINI_MODEL
 
-logger = logging.getLogger("autoshorts.reels_agent")
+logger = logging.getLogger("hookline.reels_agent")
 
 PROVIDERS = ("gemini", "openai", "anthropic", "groq", "ollama", "offline")
 

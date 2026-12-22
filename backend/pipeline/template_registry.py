@@ -23,7 +23,7 @@ from typing import Dict, Any, Callable, Optional, Tuple
 
 from pipeline.face_tracker import face_tracker
 
-logger = logging.getLogger("autoshorts.template_registry")
+logger = logging.getLogger("hookline.template_registry")
 
 
 def escape_filter_path(path_str: str) -> str:
