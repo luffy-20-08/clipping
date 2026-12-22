@@ -212,3 +212,16 @@ class TokenStatusResponse(BaseModel):
     total_allocated: int
     tokens_used_total: int
     jobs_processed: int
+
+
+class ReelsAnalysisRunRequest(BaseModel):
+    post_ids: Optional[List[str]] = Field(default=None, description="Specific post_ids to analyze; None = all synced + samples/exports")
+    download_missing: bool = Field(default=False, description="Official Graph API fallback download for own verified account when local file is missing")
+    force: bool = Field(default=False, description="Re-analyze even if valid local analysis is already cached")
+    model_size: str = Field(default="base", description="Local Whisper model size")
+
+
+class RuleActionRequest(BaseModel):
+    rule: Optional[str] = Field(default=None, description="Exact rule text to approve or reject")
+    id: Optional[str] = Field(default=None, description="Rule id to approve or reject")
+

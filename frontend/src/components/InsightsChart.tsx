@@ -166,7 +166,7 @@ export default function InsightsChart({ items, lockedNote }: Props) {
 
   const chip = (active: boolean) =>
     `px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
-      active ? 'bg-violet-500/20 text-violet-200 border border-violet-500/40' : 'text-slate-400 hover:text-slate-200 border border-slate-800'
+      active ? 'bg-[var(--sign)]/15 text-violet-200 border border-[var(--sign)]' : 'text-slate-400 hover:text-slate-200 border border-slate-800'
     }`;
   const metricLabel = METRICS.find((m) => m.key === metric)?.label ?? '';
   const note = lockedNote?.(metric);
@@ -174,7 +174,7 @@ export default function InsightsChart({ items, lockedNote }: Props) {
   return (
     <section className="rounded-xl border border-slate-800 bg-slate-900/40 p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h3 className="text-sm font-bold text-white">{mode === 'each' ? `${metricLabel} per video` : `${metricLabel} over time`}</h3>
+        <h3 className="text-base sign-type text-white">{mode === 'each' ? `${metricLabel} per video` : `${metricLabel} over time`}</h3>
         <div className="flex flex-wrap items-center gap-2">
           {METRICS.map((m) => (
             <button key={m.key} onClick={() => { setMetric(m.key); setHover(null); }} className={chip(metric === m.key)} title={m.hint}>
@@ -325,7 +325,7 @@ export default function InsightsChart({ items, lockedNote }: Props) {
             {mode === 'each' ? (
               <>
                 <p className="text-xs font-semibold text-slate-100 line-clamp-2">{h.item.hook || h.item.title || 'Untitled'}</p>
-                <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                <div className="flex items-center gap-2 text-xs text-slate-400">
                   <span className="w-2 h-2 rounded-xl" style={{ background: SERIES[h.item.platform].color }} />
                   {SERIES[h.item.platform].label}
                   <span className="font-mono">{shortDate(h.t)}</span>
@@ -333,11 +333,11 @@ export default function InsightsChart({ items, lockedNote }: Props) {
                 <p className="text-lg font-extrabold font-mono text-white">
                   {fmtValue(metric, h.value)} <span className="text-xs font-semibold text-slate-400">{metricLabel.toLowerCase()}</span>
                 </p>
-                {h.item.url && <p className="text-[11px] text-slate-500">Click to open the video</p>}
+                {h.item.url && <p className="text-xs text-slate-500">Click to open the video</p>}
               </>
             ) : (
               <>
-                <p className="text-[11px] font-mono text-slate-400">Up to {shortDate(h.t)}</p>
+                <p className="text-xs font-mono text-slate-400">Up to {shortDate(h.t)}</p>
                 {platforms.map((p) => (
                   <div key={p} className="flex items-center justify-between gap-2 text-xs">
                     <span className="inline-flex items-center gap-2 text-slate-300">
@@ -347,13 +347,13 @@ export default function InsightsChart({ items, lockedNote }: Props) {
                     <span className="font-mono text-white">{fmtValue(metric, totalAt(p, h.t))}</span>
                   </div>
                 ))}
-                <p className="text-[11px] text-slate-500 truncate">Latest: {h.item.hook || h.item.title || 'Untitled'}</p>
+                <p className="text-xs text-slate-500 truncate">Latest: {h.item.hook || h.item.title || 'Untitled'}</p>
               </>
             )}
           </div>
         )}
       </div>
-      {note && points.length > 0 && <p className="text-[11px] text-amber-300">{note}</p>}
+      {note && points.length > 0 && <p className="text-xs text-amber-300">{note}</p>}
     </section>
   );
 }

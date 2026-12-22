@@ -4,17 +4,6 @@ import { SUBTITLE_STYLE_COLORS } from '@/lib/registries';
 
 export const BACKEND_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
 
-export type NavTab =
-  | 'create'
-  | 'queue'
-  | 'library'
-  | 'templates'
-  | 'thumbnails'
-  | 'posting'
-  | 'campaigns'
-  | 'insights'
-  | 'settings';
-
 export interface SelectedVideo {
   fileId?: string;
   filePath?: string;
@@ -78,7 +67,7 @@ export const DEFAULT_SETTINGS: ClipSettingsType = {
   enableFaceTracking: true,
   removeSilence: true,
   enableProgressBar: false,
-  progressBarColor: '#2E7D32',
+  progressBarColor: '#FFC20E',
   hookTitle: '',
   ctaText: 'FOLLOW FOR MORE',
   pipCorner: 'bottom_right',
@@ -90,6 +79,9 @@ export const DEFAULT_SETTINGS: ClipSettingsType = {
   sfxLevel: 'normal',
   profanityCensor: false,
   reelAgent: true,
+  hookTeaser: true,
+  aiUpscale: true,
+  captionLanguage: 'auto',
   watermarkUrl: '',
   customFontName: '',
   maxQuality: '1080p',
@@ -99,12 +91,21 @@ export const DEFAULT_SETTINGS: ClipSettingsType = {
 
 export function failureAdvice(detail: string): string | undefined {
   const lower = detail.toLowerCase();
-  if (/\b(age[- ]restricted|age[- ]verification|confirm your age|inappropriate for some users)\b/i.test(detail))
+  if (/\b(age[- ]restricted|age[- ]verification|confirm your age|inappropriate for some users)\b/i.test(detail)) {
     return 'Age-restricted stream: Please provide a public stream URL or local video file.';
-  if (lower.includes('unavailable') || lower.includes('private')) return 'Stream is private or unavailable. Verify the URL is publicly viewable.';
-  if (lower.includes('geo') || lower.includes('country') || lower.includes('blocked')) return 'Geo-restricted video: Stream is blocked in this region.';
-  if (lower.includes('cuda') || lower.includes('nvidia') || lower.includes('cublas')) return 'GPU CUDA error: Verify NVIDIA GPU drivers or CUDA toolkit.';
-  if (lower.includes('ffmpeg')) return 'FFmpeg rendering error: Check video encoding parameters or codecs.';
+  }
+  if (lower.includes('unavailable') || lower.includes('private')) {
+    return 'Stream is private or unavailable. Verify the URL is publicly viewable.';
+  }
+  if (lower.includes('geo') || lower.includes('country') || lower.includes('blocked')) {
+    return 'Geo-restricted video: Stream is blocked in this region.';
+  }
+  if (lower.includes('cuda') || lower.includes('nvidia') || lower.includes('cublas')) {
+    return 'GPU CUDA error: Verify NVIDIA GPU drivers or CUDA toolkit.';
+  }
+  if (lower.includes('ffmpeg')) {
+    return 'FFmpeg rendering error: Check video encoding parameters or codecs.';
+  }
   return undefined;
 }
 

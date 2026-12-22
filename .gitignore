@@ -46,6 +46,7 @@ backend/tests/.mpl/
 
 # Local recordings, clips, and test media
 Clips/
+samples/
 scratch/
 *.mp4
 *.avi

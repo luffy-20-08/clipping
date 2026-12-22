@@ -6,6 +6,7 @@ Your own files join the pool:
   storage/assets/music/<style>/*.mp3|wav|...   e.g. music/hype/my_beat.mp3
   storage/assets/music/*.mp3                    used for every style
   storage/assets/sfx/<kind>/*.wav|mp3           e.g. sfx/impact/boom.wav
+Real effects downloaded by pipeline/openverse_sfx.py (CC0) join it from storage/assets/sfx_openverse/<kind>/.
 Styles: hype, gaming, suspense, chill, funny, epic, edm. Kinds: see SFX_KINDS.
 
 plan_clip_audio() picks a style and places effects for one clip from its words, energy and scene.
@@ -31,6 +32,7 @@ ASSETS = STORAGE_DIR / "assets"
 LIB_DIR = ASSETS / "library" / f"v{LIB_VERSION}"
 USER_MUSIC = ASSETS / "music"
 USER_SFX = ASSETS / "sfx"
+OPENVERSE_SFX = ASSETS / "sfx_openverse"
 AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".opus"}
 
 MOODS = {
@@ -53,17 +55,34 @@ MOODS = {
     "piano": "Soft solo piano",
 }
 CALM_MOODS = ("chill", "calm", "peaceful", "satisfying", "dreamy", "acoustic", "piano")
-SFX_KINDS = [
+BUILTIN_SFX = [
     "whoosh", "swoosh", "riser", "impact", "bass_drop", "thud", "pop", "click", "ding", "sparkle",
     "coin", "level_up", "glitch", "zap", "record_scratch", "shutter", "heartbeat", "drum_roll",
     "cymbal", "airhorn", "boing", "error", "tick",
 ]
+# Recorded effects. A kind is offered only once it has a file (yours or from openverse_sfx.py).
+RECORDED_SFX = [
+    "cash_register", "explosion", "punch", "crowd_cheer", "laugh_track", "sad_trombone", "siren", "tire_screech",
+    "car_crash", "glass_break", "gunshot", "crickets", "applause", "gasp", "car_horn", "engine_rev", "slap",
+    "notification", "typing", "thunder", "alarm", "door_slam",
+]
+
+
+def _user_files(folder: Path) -> List[Path]:
+    return sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in AUDIO_EXTS) if folder.is_dir() else []
+
+
+SFX_KINDS = BUILTIN_SFX + [k for k in RECORDED_SFX if _user_files(USER_SFX / k) or _user_files(OPENVERSE_SFX / k)]
 # Mix level of each kind under speech (0..1).
 SFX_VOLUME = {
     "whoosh": 0.55, "swoosh": 0.5, "riser": 0.45, "impact": 0.7, "bass_drop": 0.6, "thud": 0.75, "pop": 0.6,
     "click": 0.5, "ding": 0.45, "sparkle": 0.45, "coin": 0.45, "level_up": 0.45, "glitch": 0.5, "zap": 0.45,
     "record_scratch": 0.6, "shutter": 0.55, "heartbeat": 0.7, "drum_roll": 0.45, "cymbal": 0.4, "airhorn": 0.45,
     "boing": 0.55, "error": 0.45, "tick": 0.5,
+    "cash_register": 0.5, "explosion": 0.55, "punch": 0.6, "crowd_cheer": 0.35, "laugh_track": 0.35,
+    "sad_trombone": 0.45, "siren": 0.3, "tire_screech": 0.4, "car_crash": 0.5, "glass_break": 0.45, "gunshot": 0.5,
+    "crickets": 0.4, "applause": 0.35, "gasp": 0.45, "car_horn": 0.4, "engine_rev": 0.4, "slap": 0.6,
+    "notification": 0.45, "typing": 0.45, "thunder": 0.45, "alarm": 0.35, "door_slam": 0.55,
 }
 
 _lock = threading.Lock()
@@ -919,7 +938,7 @@ def sfx(kind: str, v: int) -> np.ndarray:
     raise ValueError(kind)
 
 
-SFX_VARIANTS = {k: (3 if k in ("whoosh", "swoosh", "impact", "pop", "click") else 2) for k in SFX_KINDS}
+SFX_VARIANTS = {k: (3 if k in ("whoosh", "swoosh", "impact", "pop", "click") else 2) for k in BUILTIN_SFX}
 
 
 # ------------------------------------------------------------------------------------------------
@@ -941,7 +960,7 @@ def ensure_library() -> None:
         if _ready["done"]:
             return
         made = 0
-        for kind in SFX_KINDS:
+        for kind in BUILTIN_SFX:
             for v in range(SFX_VARIANTS[kind]):
                 p = sfx_path(kind, v)
                 if not p.exists():
@@ -959,10 +978,6 @@ def ensure_library() -> None:
         _ready["done"] = True
 
 
-def _user_files(folder: Path) -> List[Path]:
-    return [p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in AUDIO_EXTS] if folder.is_dir() else []
-
-
 def music_pool(mood: str) -> List[Path]:
     """Your tracks for that style (music/<style>/), tracks in music/ itself, then the built-in ones."""
     own = _user_files(USER_MUSIC / mood) + [p for p in _user_files(USER_MUSIC) if not p.name.startswith("_autoshorts")]
@@ -970,7 +985,9 @@ def music_pool(mood: str) -> List[Path]:
 
 
 def sfx_pool(kind: str) -> List[Path]:
-    return _user_files(USER_SFX / kind) + [sfx_path(kind, v) for v in range(SFX_VARIANTS[kind])]
+    """Your files, the built-in ones, then downloads (last, so saved Studio variants keep their sound)."""
+    built_in = [sfx_path(kind, v) for v in range(SFX_VARIANTS.get(kind, 0))]
+    return _user_files(USER_SFX / kind) + built_in + _user_files(OPENVERSE_SFX / kind)
 
 
 def library_summary() -> Dict[str, Any]:
@@ -1012,6 +1029,12 @@ MOOD_ACCENTS = {
     "dreamy": ["sparkle", "ding"],
     "acoustic": ["pop", "ding"],
     "piano": ["ding", "sparkle"],
+}
+# Added to the style's accents when those recordings are there.
+RECORDED_ACCENTS = {
+    "hype": ["crowd_cheer", "explosion"], "gaming": ["cash_register", "punch"], "funny": ["laugh_track", "slap"],
+    "epic": ["explosion", "applause"], "suspense": ["thunder"], "vice_city": ["siren", "cash_register"],
+    "west_coast": ["cash_register", "car_horn"],
 }
 _recent: Dict[str, List[str]] = {}
 
@@ -1139,14 +1162,15 @@ def plan_clip_audio(*, job_id: str, clip_key: str, duration: float, words: Seque
         for i, t in enumerate(cut_points):
             if 0.3 < t < dur - 0.3:
                 ev.append((t, ["swoosh", "pop", "whoosh", "click"][i % 4]))
-        accents = MOOD_ACCENTS[mood]
+        accents = MOOD_ACCENTS[mood] + [k for k in RECORDED_ACCENTS.get(mood, []) if k in SFX_KINDS]
+        funny_kinds = ["thud", "boing", "record_scratch"] + [k for k in ("sad_trombone", "crickets") if k in SFX_KINDS]
         last_acc = -9.0
         for x in words:
             tok, t = _w(x), float(x.get("start", 0))
             if t - last_acc < 3.0 or t < 0.8 or t > dur - 0.8:
                 continue
             if tok in FUNNY:
-                ev.append((t + 0.1, pick(["thud", "boing", "record_scratch"], f"funny{t}")))
+                ev.append((t + 0.1, pick(funny_kinds, f"funny{t}")))
                 last_acc = t
             elif tok in HYPE_WORDS and sfx_level != "light":
                 ev.append((t, pick(accents, f"acc{t}")))

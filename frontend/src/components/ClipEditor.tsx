@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { useDialog } from '@/components/agent/ui';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
@@ -73,12 +74,12 @@ function Toggle({ on, onClick, label, hint }: { on: boolean; onClick: () => void
       type="button"
       onClick={onClick}
       className={`w-full flex items-center justify-between gap-3 p-3 rounded-xl border text-left transition-colors cursor-pointer ${
-        on ? 'border-violet-500/60 bg-violet-500/10' : 'border-slate-800 bg-slate-950/40 hover:border-slate-700'
+        on ? 'border-[var(--sign)] bg-[var(--sign)]/15' : 'border-slate-800 bg-slate-950/40 hover:border-slate-700'
       }`}
     >
       <span>
         <span className="block text-xs font-bold text-white">{label}</span>
-        <span className="block text-[11px] text-slate-400">{hint}</span>
+        <span className="block text-xs text-slate-400">{hint}</span>
       </span>
       <span
         className={`relative w-9 h-5 rounded-full transition-colors shrink-0 ${on ? 'bg-violet-600' : 'bg-slate-700'}`}
@@ -113,6 +114,8 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
   // Post queue: after the edit, the clip waits for its time slot on YouTube Shorts / Instagram Reels.
   const [queuePost, setQueuePost] = useState(false);
   const [canPost, setCanPost] = useState(false);
+
+  const dialog = useDialog(true, () => undefined);
 
   useEffect(() => {
     let alive = true;
@@ -153,6 +156,14 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
     };
   }, [apiBase, clip.id]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [busy, onClose]);
+
   const set = (k: string, v: string | boolean) => setDraft((d) => ({ ...d, [k]: v }));
   const win = opts?.trim?.window;
   const trimChanged = Boolean(trim && win && (Math.abs(trim[0] - win[0]) > 0.05 || Math.abs(trim[1] - win[1]) > 0.05));
@@ -192,7 +203,17 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
         });
         const data = await r.json();
         if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
-        notify('success', 'Added to the post queue', 'It goes out at the next posting time (see Posting).');
+        if (data.draft_mode) {
+          notify(
+            'success',
+            'Saved as Instagram draft awaiting approval',
+            data.queue_item
+              ? 'YouTube was queued and Instagram was saved as a draft on the Publish page.'
+              : 'Review and approve it on the Publish page before publishing.'
+          );
+        } else {
+          notify('success', 'Added to the post queue', 'It goes out at the next posting time (see the Publish page).');
+        }
         onClose();
       } catch (e) {
         notify('error', 'Could not add it to the post queue', e instanceof Error ? e.message : String(e));
@@ -226,8 +247,12 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
             if (st.status === 'done') {
               notify(
                 'success',
-                'Clip updated',
-                st.queued
+                st.drafted ? 'Saved as Instagram draft awaiting approval' : 'Clip updated',
+                st.drafted && st.queued
+                  ? 'Edited clip saved: Instagram draft awaits approval and YouTube is queued.'
+                  : st.drafted
+                  ? 'Edited clip saved as Instagram draft awaiting approval on the Publish page.'
+                  : st.queued
                   ? 'Your edited clip replaced the old version and is waiting in the post queue.'
                   : 'Your edited clip replaced the old version.',
               );
@@ -248,7 +273,7 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
 
   const chip = (on: boolean) =>
     `relative px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
-      on ? 'border-violet-500 bg-violet-500/10 text-white' : 'border-slate-800 bg-slate-950/40 text-slate-300 hover:border-slate-600'
+      on ? 'border-[var(--sign)] bg-[var(--sign)]/15 text-white' : 'border-slate-800 bg-slate-950/40 text-slate-300 hover:border-slate-600'
     }`;
 
   return (
@@ -260,6 +285,10 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
       onClick={() => !busy && onClose()}
     >
       <motion.div
+        ref={dialog}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Edit ${clip.title}`}
         className="w-full max-w-6xl max-h-[92vh] overflow-hidden bg-slate-900 border border-slate-800 rounded-xl shadow-2xl flex flex-col"
         initial={{ y: 24, scale: 0.98 }}
         animate={{ y: 0, scale: 1 }}
@@ -269,8 +298,8 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
       >
         <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-slate-800">
           <div className="min-w-0">
-            <h2 className="text-base font-bold text-white flex items-center gap-2">
-              <Wand2 className="w-4 h-4 text-blue-400" /> Edit clip
+            <h2 className="text-base sign-type text-white flex items-center gap-2">
+              <Wand2 className="w-4 h-4 text-slate-300" /> Edit clip
             </h2>
             <p className="text-xs text-slate-400 truncate">{clip.postTitle || clip.title}</p>
           </div>
@@ -304,15 +333,15 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
                 <video src={clip.videoUrl} controls playsInline className="w-full h-full object-contain" />
                 {busy && (
                   <div className="absolute inset-0 bg-slate-950/70 flex flex-col items-center justify-center gap-3 text-center p-4">
-                    <Loader2 className="w-8 h-8 text-blue-400 animate-spin" />
+                    <Loader2 className="w-8 h-8 text-slate-300 animate-spin" />
                     <p className="text-xs text-slate-200">{stage}</p>
                   </div>
                 )}
               </div>
               {opts?.editable && (
-                <div className="text-[11px] text-slate-400 space-y-1">
+                <div className="text-xs text-slate-400 space-y-1">
                   <p className="font-mono">
-                    Now: {String(opts.current?.template)} · {String(opts.current?.subtitle_style)}
+                    Now: {String(opts.current?.template).replace(/_/g, ' ')}, {String(opts.current?.subtitle_style).replace(/_/g, ' ')}
                   </p>
                   <p>Changes re-make the clip from its original footage, so quality stays the same.</p>
                 </div>
@@ -340,9 +369,9 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
                 <>
                   {/* Suggestions */}
                   {sugg && (sugg.templates.length > 0 || sugg.subtitle_styles.length > 0 || sugg.music.length > 0) && (
-                    <div className="bg-blue-500/10 border border-blue-500/30 rounded-xl p-4 space-y-3">
+                    <div className="bg-[var(--sign)]/15 border border-[var(--sign)] rounded-xl p-4 space-y-3">
                       <p className="text-xs font-bold text-white flex items-center gap-1.5">
-                        <Sparkles className="w-4 h-4 text-blue-400" /> Suggested for this clip
+                        <Sparkles className="w-4 h-4 text-slate-300" /> Suggested for this clip
                         {sugg.templates[0]?.reason && (
                           <span className="font-normal text-slate-400">· {sugg.templates[0].reason}</span>
                         )}
@@ -352,7 +381,7 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
                           const t = TEMPLATE_REGISTRY.find((x) => x.id === s.id);
                           return (
                             <button key={`t-${s.id}`} type="button" onClick={() => set('template', s.id)} className={chip(draft.template === s.id)}>
-                              <span className="text-[10px] text-slate-400 block">Layout</span>
+                              <span className="text-xs text-slate-400 block">Layout</span>
                               <span className="text-xs font-bold">{t?.name || s.id}</span>
                             </button>
                           );
@@ -361,7 +390,7 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
                           const st = SUBTITLE_REGISTRY.find((x) => x.id === s.id);
                           return (
                             <button key={`s-${s.id}`} type="button" onClick={() => set('subtitle_style', s.id)} className={chip(draft.subtitle_style === s.id)}>
-                              <span className="text-[10px] text-slate-400 block">Captions</span>
+                              <span className="text-xs text-slate-400 block">Captions</span>
                               <span className="text-xs font-bold" style={{ fontFamily: SUBTITLE_FONTS[s.id] }}>
                                 {st?.name || s.id}
                               </span>
@@ -379,7 +408,7 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
                             title={s.reason}
                             className={chip(Boolean(draft.bg_music) && draft.music_mood === s.id)}
                           >
-                            <span className="text-[10px] text-slate-400 block">Music</span>
+                            <span className="text-xs text-slate-400 block">Music</span>
                             <span className="text-xs font-bold">{s.label || s.id}</span>
                           </button>
                         ))}
@@ -401,7 +430,7 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
                         {tab === t.id && (
                           <motion.span
                             layoutId="editor-tab"
-                            className="absolute inset-0 rounded-xl bg-blue-600/20 border border-blue-500/40"
+                            className="absolute inset-0 rounded-xl bg-[var(--sign)]/15 border border-[var(--sign)]"
                             transition={{ type: 'spring', stiffness: 500, damping: 36 }}
                           />
                         )}
@@ -423,7 +452,7 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
                         <div className="space-y-3">
                           {opts?.trim && trim && opts.trim.source_dur > 0 ? (
                             <>
-                              <p className="text-[11px] text-slate-400">
+                              <p className="text-xs text-slate-400">
                                 Too much at the start or end, or the moment cut short? Drag the handles, then press Save trim.{' '}
                                 {opts.trim.pad_before > 0.5 || opts.trim.source_dur - opts.trim.window[1] > 0.5
                                   ? 'The footage has extra seconds around the clip, so you can also make it longer.'
@@ -452,8 +481,8 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
                               <div className="h-24 rounded-xl overflow-hidden pointer-events-none">{t.preview}</div>
                               <span className="flex items-center justify-between gap-1">
                                 <span className="text-xs font-bold truncate">{t.name}</span>
-                                {suggested(sugg?.templates, t.id) && <Sparkles className="w-3 h-3 text-blue-400 shrink-0" />}
-                                {draft.template === t.id && <Check className="w-3.5 h-3.5 text-blue-400 shrink-0" />}
+                                {suggested(sugg?.templates, t.id) && <Sparkles className="w-3 h-3 text-slate-300 shrink-0" />}
+                                {draft.template === t.id && <Check className="w-3.5 h-3.5 text-slate-300 shrink-0" />}
                               </span>
                             </button>
                           ))}
@@ -462,7 +491,7 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
 
                       {tab === 'captions' && (
                         <div className="space-y-3">
-                          <p className="text-[11px] text-slate-400">Hover a style to watch it move.</p>
+                          <p className="text-xs text-slate-400">Hover a style to watch it move.</p>
                           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-4">
                             {SUBTITLE_REGISTRY.map((s) => (
                               <button
@@ -491,10 +520,10 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
                                 </div>
                                 <span className="flex items-center justify-between gap-1">
                                   <span className="text-xs font-bold truncate">{s.name}</span>
-                                  {suggested(sugg?.subtitle_styles, s.id) && <Sparkles className="w-3 h-3 text-blue-400 shrink-0" />}
-                                  {draft.subtitle_style === s.id && <Check className="w-3.5 h-3.5 text-blue-400 shrink-0" />}
+                                  {suggested(sugg?.subtitle_styles, s.id) && <Sparkles className="w-3 h-3 text-slate-300 shrink-0" />}
+                                  {draft.subtitle_style === s.id && <Check className="w-3.5 h-3.5 text-slate-300 shrink-0" />}
                                 </span>
-                                <span className="block text-[10px] font-mono text-slate-500 truncate">Font: {fontLabel(s.id)}</span>
+                                <span className="block text-xs font-mono text-slate-500 truncate">Font: {fontLabel(s.id)}</span>
                               </button>
                             ))}
                           </div>
@@ -513,7 +542,7 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
                                   maxLength={80}
                                   rows={2}
                                   placeholder="Write your own, e.g. Bro forgot he's playing a game 😭  (empty = no hook caption)"
-                                  className="w-full resize-none bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                  className="w-full resize-none bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[var(--sign)]"
                                 />
                               </label>
                               {(opts.alt_hooks || []).length > 0 && (
@@ -524,10 +553,10 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
                                       type="button"
                                       onClick={() => set('hook_caption', h)}
                                       title="Use this hook"
-                                      className={`px-3 py-1.5 rounded-xl text-[11px] border transition cursor-pointer ${
+                                      className={`px-3 py-1.5 rounded-xl text-xs border transition cursor-pointer ${
                                         draft.hook_caption === h
-                                          ? 'bg-blue-600 text-white border-blue-500'
-                                          : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white hover:border-blue-500/50'
+                                          ? 'bg-blue-600 text-white border-[var(--sign)]'
+                                          : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white hover:border-[var(--sign)]'
                                       }`}
                                     >
                                       {h}
@@ -535,7 +564,7 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
                                   ))}
                                 </div>
                               )}
-                              <p className="text-[11px] text-slate-500">
+                              <p className="text-xs text-slate-500">
                                 Max 2 lines on the video. Emoji work (😭💀🔥). Press Save to re-make the clip with it.
                               </p>
                             </div>
@@ -547,7 +576,7 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
                               onChange={(e) => set('hook_title', e.target.value)}
                               maxLength={60}
                               placeholder="Empty = written automatically from the clip"
-                              className="w-full bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                              className="w-full bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[var(--sign)]"
                             />
                           </label>
                           <label className="block space-y-1.5">
@@ -557,7 +586,7 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
                               onChange={(e) => set('cta_text', e.target.value)}
                               maxLength={40}
                               placeholder="e.g. FOLLOW FOR MORE"
-                              className="w-full bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                              className="w-full bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[var(--sign)]"
                             />
                           </label>
                           <div className="space-y-2">
@@ -585,7 +614,7 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
                                   set('text_color', '');
                                   set('highlight_color', '');
                                 }}
-                                className="text-[11px] text-violet-400 hover:text-violet-300 font-semibold cursor-pointer"
+                                className="text-xs text-slate-300 hover:text-slate-300 font-semibold cursor-pointer"
                               >
                                 Use the style&apos;s own colours
                               </button>
@@ -619,9 +648,9 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
                                         {playing === m.id ? <Square className="w-2.5 h-2.5" /> : <Play className="w-2.5 h-2.5 opacity-60" />}
                                       </span>
                                     )}
-                                    <span className="block text-[11px] font-bold">{m.label}</span>
-                                    <span className="block text-[10px] text-slate-500">{m.hint}</span>
-                                    {suggested(sugg?.music, m.id) && <Sparkles className="absolute bottom-1 right-1.5 w-2.5 h-2.5 text-violet-400" />}
+                                    <span className="block text-xs font-bold">{m.label}</span>
+                                    <span className="block text-xs text-slate-500">{m.hint}</span>
+                                    {suggested(sugg?.music, m.id) && <Sparkles className="absolute bottom-1 right-1.5 w-2.5 h-2.5 text-slate-300" />}
                                   </button>
                                 ))}
                               </div>
@@ -655,7 +684,7 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-6 py-4 border-t border-slate-800">
-          <p className="text-[11px] text-slate-400">
+          <p className="text-xs text-slate-400">
             {changed.length
               ? `${changed.length} change${changed.length === 1 ? '' : 's'}: ${changed.map((k) => k.replace(/_/g, ' ')).join(', ')}`
               : 'Pick what to change. Suggestions are marked with ✦.'}
@@ -663,16 +692,16 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
           <div className="flex flex-wrap items-center gap-2">
             <label
               className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs ${canPost ? 'text-slate-200 cursor-pointer' : 'text-slate-500'}`}
-              title={canPost ? 'Posts to YouTube Shorts / Instagram Reels at the next posting time (Posting page)' : 'Connect YouTube or Instagram on the Posting page first'}
+              title={canPost ? 'It waits for your OK on the Publish page' : 'Connect YouTube or Instagram in Settings first'}
             >
               <input
                 type="checkbox"
                 checked={queuePost}
                 disabled={!canPost || busy}
                 onChange={(e) => setQueuePost(e.target.checked)}
-                className="accent-violet-500"
+                className="accent-[var(--sign)]"
               />
-              Add to post queue
+              Prepare a post after this
             </label>
             <button
               type="button"
@@ -695,11 +724,11 @@ export default function ClipEditor({ clip, apiBase, musicStyles, onClose, onDone
                   : 'Adding...'
                 : changed.length
                   ? queuePost
-                    ? 'Save and queue'
+                    ? 'Save and prepare a post'
                     : changed.length === 1 && trimChanged
                       ? 'Save trim'
                       : 'Save changes'
-                  : 'Add to post queue'}
+                  : 'Prepare a post'}
             </button>
           </div>
         </div>

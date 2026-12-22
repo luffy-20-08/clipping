@@ -39,6 +39,14 @@ def check(cond, msg):
         sys.exit(1)
 
 
+moved = make("jobMoved", 1)
+sc = clips / "jobMoved" / "clip_1.json"
+sc.write_text(json.dumps({**json.loads(sc.read_text(encoding="utf-8")),
+                          "edit": {"source": r"X:\\old place\\edit_sources\\kept.mp4", "source_dur": 5}}), encoding="utf-8")
+(lib._edit_dir() / "kept.mp4").write_bytes(b"\x00")
+check(lib.edit_info(moved)["edit"] is not None, "a clip stays editable after the project folder was moved")
+lib.delete_clip(moved)
+
 src = tmp / "edit_src.mp4"
 a = make("jobA", 1, src)
 make("jobA", 2)

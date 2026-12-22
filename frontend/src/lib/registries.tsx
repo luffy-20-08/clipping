@@ -1,5 +1,5 @@
 import React from 'react';
-import { TemplateType, TemplateCategory, SubtitleStyle } from '@/types';
+import { TemplateType, SubtitleStyle } from '@/types';
 
 // ==============================================================================
 // 1. Template Registry

@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 from typing import Dict, Optional
 import os
 import re
@@ -78,6 +78,27 @@ _SECRET_QUERY_RE = re.compile(
     re.I,
 )
 _AUTH_HEADER_RE = re.compile(r"((?:Bearer|OAuth)\s+)([A-Za-z0-9._\-]{8,})", re.I)
+_TOKEN_VALUE_RE = re.compile(
+    r"\b(?:"
+    r"IGAA[A-Za-z0-9._-]+|"
+    r"EAA[A-Za-z0-9._-]+|"
+    r"AIza[0-9A-Za-z\-_]{20,}|"
+    r"sk-[A-Za-z0-9\-_]{16,}|"
+    r"gsk_[A-Za-z0-9]{16,}|"
+    r"ya29\.[A-Za-z0-9._-]+|"
+    r"GOCSPX-[A-Za-z0-9._-]+"
+    r")"
+)
+_SECRET_ENV_KEYS = (
+    "IG_ACCESS_TOKEN",
+    "META_APP_SECRET",
+    "YOUTUBE_CLIENT_SECRET",
+    "GEMINI_API_KEY",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GROQ_API_KEY",
+    "OPENVERSE_CLIENT_SECRET",
+)
 
 
 def redact_secrets(text: str) -> str:
@@ -87,7 +108,8 @@ def redact_secrets(text: str) -> str:
     s = str(text)
     s = _SECRET_QUERY_RE.sub(r"\1[REDACTED]", s)
     s = _AUTH_HEADER_RE.sub(r"\1[REDACTED]", s)
-    for env_key in ("IG_ACCESS_TOKEN", "META_APP_SECRET", "GEMINI_API_KEY"):
+    s = _TOKEN_VALUE_RE.sub("[REDACTED]", s)
+    for env_key in (*_SECRET_ENV_KEYS, *(k for k in list(os.environ) if k.startswith("ACCT_"))):
         val = (os.getenv(env_key) or "").strip()
         if len(val) >= 8 and val != "your_key_here":
             s = s.replace(val, "[REDACTED]")
@@ -110,9 +132,44 @@ CLIPS_DIR = Path(os.getenv("CLIPS_DIR", str(BASE_DIR.parent / "Clips"))).resolve
 # Learned editing rules document (at workspace root by default; isolated in tests via BASE_DIR)
 RULES_MD_PATH = Path(os.getenv("RULES_MD_PATH") or (BASE_DIR.parent / "RULES.md")).resolve()
 
+# Local user-dropped sample Reels directory (gitignored; isolated in tests via SAMPLES_DIR or BACKEND_BASE_DIR)
+SAMPLES_DIR = Path(os.getenv("SAMPLES_DIR") or (BASE_DIR.parent / "samples")).resolve()
+
+SAMPLES_README_TEXT = """# Local Reels Training Samples (`samples/`, gitignored)
+
+Drop your real Reels history here so the agent can analyze pacing, hooks, captions, loudness, and cuts locally with FFmpeg + Whisper (zero third-party uploads).
+
+## Folder Layout
+- `samples/exports/` — Final exported Reel `.mp4` files (ideally named with the IG post/media ID, shortcode, or clip ID, e.g. `17900123456.mp4` or `Cxyz123.mp4`).
+- `samples/sources/` — Original unedited source videos / stream VODs matching those exports (helps train trim & hook selection).
+- `samples/metadata/` — Optional `.json` or `.csv` manifests mapping exported filenames / `post_id` / `shortcode` to `caption`, `posted_at` (ISO timestamp), `source_video`, and metrics.
+
+## Training Readiness Targets
+- **20–30 Reels** with **48h+ post metrics** synced (views, reach, average watch time, shares, saves, likes, comments).
+- **High & low performers** — include both your best-performing and underperforming Reels so comparisons are meaningful.
+- **Final exports + original source videos** — lets the analyzer compare raw context vs final cut.
+- **Captions & posting times used** — include exact captions/hashtags and posting timestamps in IG sync or `samples/metadata/`.
+"""
+
+
+def ensure_samples_dirs(samples_dir: Optional[Path] = None) -> Path:
+    """Creates the gitignored samples/{exports,sources,metadata} layout and README.md if missing."""
+    root = Path(samples_dir or SAMPLES_DIR).resolve()
+    for sub in ("exports", "sources", "metadata"):
+        (root / sub).mkdir(parents=True, exist_ok=True)
+    readme = root / "README.md"
+    if not readme.exists():
+        readme.write_text(SAMPLES_README_TEXT, encoding="utf-8")
+    return root
+
+
 # Ensure all storage directories exist
 for directory in (STORAGE_DIR, UPLOADS_DIR, OUTPUT_DIR, AUDIO_DIR, CLIPS_DIR):
     directory.mkdir(parents=True, exist_ok=True)
+try:
+    ensure_samples_dirs()
+except OSError:
+    pass
 
 # Server Host & Port configuration
 HOST = os.getenv("HOST", "0.0.0.0")
@@ -196,6 +253,7 @@ HOOK_PAYOFF_KEYWORDS = [
 ]
 
 # Instagram Graph API & Reels Publishing configuration
+ALLOWED_IG_GRAPH_HOSTS = frozenset({"graph.instagram.com", "graph.facebook.com"})
 IG_GRAPH_VERSION = (os.getenv("IG_GRAPH_VERSION", "v27.0") or "v27.0").strip()
 IG_GRAPH_HOST = (os.getenv("IG_GRAPH_HOST", "graph.instagram.com") or "graph.instagram.com").strip()
 IG_DAILY_POST_CAP = max(1, int(os.getenv("IG_DAILY_POST_CAP", "2") or "2"))
@@ -205,6 +263,19 @@ IG_MIN_REEL_AGE_HOURS = max(0.0, float(os.getenv("IG_MIN_REEL_AGE_HOURS", "48") 
 IG_TOKEN_MAX_AGE_DAYS = 60
 IG_TOKEN_WARN_DAYS = 14
 IG_TOKEN_REFRESH_AFTER_DAYS = 20
+
+
+def get_ig_graph_host(host: Optional[str] = None) -> str:
+    """Validates and returns an official Instagram/Facebook Graph API host."""
+    raw = host if host is not None else (os.getenv("IG_GRAPH_HOST") or IG_GRAPH_HOST or "graph.instagram.com")
+    candidate = str(raw or "").strip().lower()
+    if not candidate:
+        candidate = "graph.instagram.com"
+    if candidate not in ALLOWED_IG_GRAPH_HOSTS:
+        raise ValueError(
+            f"Invalid Instagram Graph host '{candidate}'. Allowed hosts: {sorted(ALLOWED_IG_GRAPH_HOSTS)}"
+        )
+    return candidate
 
 
 def get_ig_graph_version() -> str:

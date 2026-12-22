@@ -19,6 +19,8 @@ from api.schemas import (
     RegisterPathRequest,
     DownloadUrlRequest,
     ReelsAgentRequest,
+    ReelsAnalysisRunRequest,
+    RuleActionRequest,
     UploadResponse,
 )
 from core.config import UPLOADS_DIR, OUTPUT_DIR
@@ -1011,6 +1013,8 @@ async def preview_sfx(kind: str, variant: int = 0):
     loop = asyncio.get_running_loop()
     await loop.run_in_executor(None, ensure_library)
     pool = sfx_pool(kind)
+    if not pool:
+        raise HTTPException(status_code=404, detail=f"The files for '{kind}' are gone. Restart the backend to refresh the list.")
     path = pool[variant % len(pool)]
     media = {".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".m4a": "audio/mp4"}.get(path.suffix.lower(), "audio/wav")
     return FileResponse(str(path), media_type=media, headers={"Cache-Control": "public, max-age=86400"})
@@ -1390,10 +1394,9 @@ async def edit_clip(clip_id: str, changes: Dict[str, Any] = Body(...)):
             drafted = None
             if queue_post:
                 try:
-                    from core.config import get_ig_draft_mode_default
-                    from core.post_queue import enqueue
+                    from core.post_queue import enqueue, is_draft_mode_enabled
                     plats = list(queue_platforms or [])
-                    if get_ig_draft_mode_default() and (not plats or "instagram" in plats):
+                    if is_draft_mode_enabled() and (not plats or "instagram" in plats):
                         from pipeline.reels_publisher import create_draft
                         drafted = await asyncio.get_running_loop().run_in_executor(
                             None, lambda: create_draft(clip_id=clip_id))
@@ -1413,7 +1416,8 @@ async def edit_clip(clip_id: str, changes: Dict[str, Any] = Body(...)):
                 "drafted": bool(drafted),
                 "draft_id": (drafted or {}).get("id"),
                 "stage": "Your edited clip is ready"
-                + (" (Instagram draft awaiting approval)" if drafted else (" and waiting in the post queue" if queued else "")),
+                + (" (Instagram draft awaiting approval)" if drafted else (" and waiting for your approval on the Publish page" if (queued or {}).get("status") == "draft"
+                       else " and waiting in the post queue" if queued else "")),
             }
         except Exception as e:
             logger.exception(f"Edit of {clip_id} failed")
@@ -1526,7 +1530,7 @@ async def live_timeline_clip(job_id: str, body: Dict[str, Any] = Body(...)):
 
 # ------------------------------------------------------------------------------
 # Auto-posting: connected accounts (YouTube Shorts, Instagram Reels) and the scheduled post queue.
-# Tokens stay in storage/social_accounts.json; responses never include them.
+# Tokens stay in .env; responses never include them.
 # ------------------------------------------------------------------------------
 def _run_sync(fn):
     return asyncio.get_running_loop().run_in_executor(None, fn)
@@ -1645,12 +1649,79 @@ async def post_queue_schedule(body: Dict[str, Any] = Body(...)):
 
 @router.post("/post-queue")
 async def post_queue_add(body: Dict[str, Any] = Body(...)):
-    from core.post_queue import enqueue
+    from core.clip_library import find as find_clip
+    from core.post_queue import _platforms_of, enqueue, get_state, is_draft_mode_enabled
+    from pipeline.reels_publisher import create_draft, get_draft
+
     clip_id = str(body.get("clip_id") or "")
+    approved_draft_id = str(body.get("approved_draft_id") or "").strip() or None
+    req_platforms = body.get("platforms")
+    req_accounts = body.get("accounts")
+
+    if req_accounts:
+        eff_platforms = _platforms_of([str(a) for a in req_accounts])
+    elif req_platforms is not None:
+        eff_platforms = [p for p in req_platforms if p in ("youtube", "instagram")]
+    else:
+        st = await _run_sync(get_state)
+        eff_platforms = [p for p in (st.get("schedule") or {}).get("platforms", []) if p in ("youtube", "instagram")]
+        if not eff_platforms:
+            eff_platforms = ["youtube", "instagram"]
+
+    has_valid_approved = False
+    if approved_draft_id:
+        d_obj = await _run_sync(lambda: get_draft(approved_draft_id))
+        if d_obj and d_obj.get("status") in ("approved", "publishing") and (
+            not d_obj.get("clip_id") or d_obj.get("clip_id") == clip_id
+        ):
+            has_valid_approved = True
+
+    if is_draft_mode_enabled() and "instagram" in eff_platforms and not has_valid_approved:
+        meta = await _run_sync(lambda: find_clip(clip_id))
+        if not meta:
+            raise HTTPException(status_code=404, detail=f"Clip not found: {clip_id}")
+        try:
+            draft = await _run_sync(lambda: create_draft(clip_id=clip_id))
+        except (ValueError, FileNotFoundError) as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+        other_plats = [p for p in eff_platforms if p != "instagram"]
+        queue_item = None
+        if other_plats:
+            other_accounts = None
+            if req_accounts:
+                from pipeline.social_post import list_accounts
+                plat_map = {a["id"]: a.get("platform") for a in list_accounts()}
+                other_accounts = [str(a) for a in req_accounts if plat_map.get(str(a)) != "instagram"]
+            queue_item = await _run_sync(
+                lambda: enqueue(
+                    clip_id,
+                    platforms=other_plats,
+                    title=body.get("title"),
+                    caption=body.get("caption"),
+                    hashtags=body.get("hashtags"),
+                    accounts=other_accounts,
+                )
+            )
+        return {
+            "id": (queue_item or draft)["id"],
+            "draft_mode": True,
+            "draft": draft,
+            "queue_item": queue_item,
+        }
+
     try:
-        return await _run_sync(lambda: enqueue(clip_id, platforms=body.get("platforms"), title=body.get("title"),
-                                               caption=body.get("caption"), hashtags=body.get("hashtags"),
-                                               accounts=body.get("accounts")))
+        return await _run_sync(
+            lambda: enqueue(
+                clip_id,
+                platforms=req_platforms,
+                title=body.get("title"),
+                caption=body.get("caption"),
+                hashtags=body.get("hashtags"),
+                accounts=req_accounts,
+                approved_draft_id=approved_draft_id,
+            )
+        )
     except KeyError:
         raise HTTPException(status_code=404, detail=f"Clip not found: {clip_id}")
 
@@ -1675,55 +1746,153 @@ async def post_queue_remove(item_id: str):
     return {"removed": item_id}
 
 
+@router.post("/post-queue/{item_id}/approve")
+async def post_queue_approve(item_id: str):
+    """The user's OK for a draft post: it goes out at the next time slot (or with post-now)."""
+    from core.post_queue import approve_item
+    try:
+        item = await _run_sync(lambda: approve_item(item_id))
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    if not item:
+        raise HTTPException(status_code=404, detail="This post is not waiting for approval.")
+    return item
+
+
 @router.post("/post-queue/{item_id}/post-now")
 async def post_queue_post_now(item_id: str):
     """Posts this clip right away (also retries a failed post) without waiting for its time slot."""
-    from core.post_queue import post_now
+    from core.post_queue import _has_approved_draft, _is_approved, get_state, is_draft_mode_enabled, post_now
+    state = await _run_sync(get_state)
+    item = next((i for i in state.get("items") or [] if i.get("id") == item_id), None)
+    if not item:
+        raise HTTPException(status_code=404, detail=f"Queue item not found: {item_id}")
+    if item.get("status") == "draft" or (is_draft_mode_enabled(state.get("schedule")) and not _is_approved(item)):
+        raise HTTPException(status_code=409, detail="This post is a draft. Approve it before posting.")
+    if (
+        "instagram" in (item.get("platforms") or [])
+        and is_draft_mode_enabled(state.get("schedule"))
+        and not _has_approved_draft(item)
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Instagram publishing requires an approved draft. Approve the draft first.",
+        )
     asyncio.get_running_loop().create_task(post_now(item_id))
     return {"posting": item_id}
 
 
 # ------------------------------------------------------------------------------
-# Phase 1 & Phase 2: Reels Analytics, RULES.md, Draft-First Publishing & 2/day Cap
+# Phase 1 & Phase 2: Reels Analytics, Local Analysis, Readiness, RULES.md & Drafts
 # ------------------------------------------------------------------------------
 @router.post("/reels/analytics/sync")
-async def reels_analytics_sync(refresh: bool = True):
+async def reels_analytics_sync(
+    refresh: bool = True,
+    analyze_local: bool = False,
+    body: Optional[Dict[str, Any]] = Body(default=None),
+):
     """Pulls IG Reels insights (views, reach, watch time, shares, saves, comments), saves SQLite+CSV,
-    generates top/bottom report, and updates RULES.md Suggested section (if >=10 reels with 48h+ data)."""
+    optionally runs local content analysis, generates report, and updates RULES.md Suggested section."""
     from pipeline.reels_analytics import sync_and_analyze
-    return await _run_sync(lambda: sync_and_analyze(force_refresh=refresh))
+    if isinstance(body, dict) and "analyze_local" in body:
+        analyze_local = bool(body["analyze_local"])
+    if isinstance(body, dict) and "refresh" in body:
+        refresh = bool(body["refresh"])
+    return await _run_sync(lambda: sync_and_analyze(force_refresh=refresh, analyze_local=analyze_local))
 
 
 @router.get("/reels/analytics/report")
 async def reels_analytics_report():
-    """Returns the persisted SQLite Reels analytics report and 48h+/10-reel gate status."""
+    """Returns the persisted SQLite Reels analytics report, feature_insights, and 48h+/10-reel gate status."""
     from pipeline.reels_analytics import generate_report
     return await _run_sync(generate_report)
 
 
 @router.get("/reels/analytics/export.csv")
 async def reels_analytics_csv():
-    from pipeline.reels_analytics import _csv_path, export_csv, load_saved_reels
-    p = _csv_path()
-    if not p.exists():
-        rows = await _run_sync(load_saved_reels)
-        p = await _run_sync(lambda: export_csv(rows))
+    from pipeline.reels_analytics import export_csv, load_saved_reels
+    rows = await _run_sync(load_saved_reels)
+    p = await _run_sync(lambda: export_csv(rows))
     return FileResponse(str(p), media_type="text/csv", filename="reels_analytics.csv")
+
+
+@router.post("/reels/analysis/run")
+async def reels_analysis_run(body: Optional[ReelsAnalysisRunRequest] = Body(default=None)):
+    """Runs local FFmpeg + Whisper content analysis on posted reels and/or samples/exports/."""
+    from pipeline.reels_content_analyzer import run_analysis
+    req = body or ReelsAnalysisRunRequest()
+    return await _run_sync(
+        lambda: run_analysis(
+            post_ids=req.post_ids,
+            download_missing=req.download_missing,
+            force=req.force,
+            model_size=req.model_size,
+        )
+    )
+
+
+@router.get("/reels/analysis")
+async def reels_analysis_list():
+    """Returns persisted reels_content_analysis joined with reels_metrics, plus feature_insights."""
+    from pipeline.reels_analytics import generate_report, list_analysis_joined
+    items = await _run_sync(list_analysis_joined)
+    rep = await _run_sync(generate_report)
+    return {
+        "count": len(items),
+        "items": items,
+        "feature_insights": rep.get("feature_insights"),
+    }
+
+
+@router.get("/reels/training-readiness")
+async def reels_training_readiness():
+    """Returns exact 5 training readiness counts, targets checklist, progress meter (0-100), and samples/ layout."""
+    from pipeline.reels_analytics import get_training_readiness
+    return await _run_sync(get_training_readiness)
 
 
 @router.get("/reels/rules")
 async def reels_rules_get():
-    from pipeline.reels_analytics import _rules_path, generate_report, load_approved_rules
+    from pipeline.reels_analytics import _rules_path, generate_report, load_approved_rules, parse_rules_sections
     p = _rules_path()
     content = p.read_text(encoding="utf-8") if p.exists() else ""
     rep = await _run_sync(generate_report)
+    sections = parse_rules_sections(p)
     return {
         "rules_path": str(p),
         "exists": p.exists(),
         "content": content,
         "approved_rules": load_approved_rules(),
+        "approved_list": sections["approved_list"],
+        "suggested_list": sections["suggested_list"],
         "rule_gate": rep["rule_gate"],
     }
+
+
+@router.post("/reels/rules/approve")
+async def reels_rules_approve(body: RuleActionRequest):
+    """Promotes a suggested rule from Suggested (needs approval) to Approved Rules in RULES.md."""
+    from pipeline.reels_analytics import approve_suggested_rule
+    target = (body.rule or body.id or "").strip()
+    try:
+        return await _run_sync(lambda: approve_suggested_rule(target))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.post("/reels/rules/reject")
+async def reels_rules_reject(body: RuleActionRequest):
+    """Removes a suggested rule from Suggested (needs approval) in RULES.md."""
+    from pipeline.reels_analytics import reject_suggested_rule
+    target = (body.rule or body.id or "").strip()
+    try:
+        return await _run_sync(lambda: reject_suggested_rule(target))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 
 @router.get("/reels/drafts")

@@ -618,6 +618,11 @@ def _offline_studio_plan(
             new_end = round(cur_end - ctx["tail_silence"] + 0.25, 2)
         else:
             new_end = cur_end
+        time_hint = _TIMECODE_RE.search(low)
+        if time_hint:
+            explicit_t = float(time_hint.group(1))
+            if cur_start + explicit_t + 0.2 <= cur_end and (new_end - new_start) < (explicit_t + 0.2):
+                new_end = min(cur_end, round(new_start + explicit_t + 0.25, 2))
         if abs(new_start - cur_start) >= 0.25 or abs(new_end - cur_end) >= 0.25:
             new_trim = [_clamp(new_start, 0.0, src_dur - 1.5), _clamp(new_end, 1.5, src_dur)]
             clip_len = max(1.5, new_trim[1] - new_trim[0])
@@ -699,6 +704,9 @@ def _offline_studio_plan(
             ("riser", "riser"), ("whoosh", "whoosh"), ("pop", "pop"),
             ("glitch", "glitch"), ("ding", "ding"), ("sparkle", "sparkle"),
             ("airhorn", "airhorn"), ("scratch", "record_scratch"),
+            ("explosion", "explosion"), ("punch", "punch"), ("cheer", "crowd_cheer"), ("laugh track", "laugh_track"),
+            ("trombone", "sad_trombone"), ("siren", "siren"), ("cash register", "cash_register"),
+            ("crickets", "crickets"), ("applause", "applause"), ("gunshot", "gunshot"), ("glass", "glass_break"),
         ]:
             if kw in low and kind not in requested_sfx:
                 requested_sfx.append(kind)
