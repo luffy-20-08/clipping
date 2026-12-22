@@ -25,7 +25,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
-logger = logging.getLogger("autoshorts.post_writer")
+logger = logging.getLogger("hookline.post_writer")
 
 _job_ai: Dict[str, Dict[str, Optional[str]]] = {}  # job_id -> {"provider", "key"}; never written to disk
 

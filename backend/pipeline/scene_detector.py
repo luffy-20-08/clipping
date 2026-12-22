@@ -29,7 +29,7 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 
-logger = logging.getLogger("autoshorts.scene_detector")
+logger = logging.getLogger("hookline.scene_detector")
 
 W, H = 320, 180  # analysis resolution
 

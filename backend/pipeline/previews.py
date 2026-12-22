@@ -14,7 +14,7 @@ import threading
 from pathlib import Path
 from typing import Optional
 
-logger = logging.getLogger("autoshorts.previews")
+logger = logging.getLogger("hookline.previews")
 
 _locks: dict = {}
 _master_lock = threading.Lock()

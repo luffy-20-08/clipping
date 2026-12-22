@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
-logger = logging.getLogger("autoshorts.fonts")
+logger = logging.getLogger("hookline.fonts")
 
 # Caption display fonts shipped with the app (downloaded from Google Fonts, OFL) come first.
 APP_FONTS_DIR = Path(__file__).resolve().parents[1] / "storage" / "assets" / "fonts"

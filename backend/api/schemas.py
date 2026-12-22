@@ -82,6 +82,7 @@ class ProcessRequest(BaseModel):
     profanity_censor: bool = Field(default=False, description="Censor detected profanities in subtitles and audio")
     ai_upscale: bool = Field(default=True, description="Sharpen small webcams in facecam layouts with AI (Real-ESRGAN)")
     reel_format: bool = Field(default=True, description="Stream reel format: 50/50 facecam/gameplay, 'Bro ... 😭' hook caption, word-by-word subtitles, punch-in + boom on the peak, -14 LUFS, title + hashtags")
+    reel_agent: bool = Field(default=True, description="Run the Reels Editing Agent automatically to add peak-synced SFX, hook overlays, and pacing polish")
     moments_text: Optional[str] = Field(default=None, description="Clip-worthy moments, one per line: '1:02:30 the crash', '12:00-12:45', or words said in it")
     moment_screenshots: Optional[List[Dict[str, Any]]] = Field(default=None, description="Screenshots of clip-worthy moments: [{screenshot_id, time (optional hint), note}]; found in the video by frame matching")
     only_my_moments: bool = Field(default=False, description="Clip only the moments given above (no automatic highlights)")
@@ -159,6 +160,15 @@ class ClipInfo(BaseModel):
     thumbnail_text: Optional[str] = Field(default=None, description="Big words on the thumbnail")
     thumbnail_url: Optional[str] = Field(default=None, description="Thumbnail image URL (1080x1920 JPG)")
     campaign: Optional[Dict[str, Any]] = Field(default=None, description="Clipping campaign this clip was made for: title, link, required hashtags and a rules checklist")
+    agent_notes: Optional[List[str]] = Field(default=None, description="Summary of Reels Editing Agent polish applied to this clip")
+
+
+class ReelsAgentRequest(BaseModel):
+    instruction: str = Field(default="", description="Natural-language edit instruction or empty for 1-click Auto-Edit")
+    state: Dict[str, Any] = Field(default_factory=dict, description="Current Studio draft state")
+    history: List[Dict[str, str]] = Field(default_factory=list, description="Recent Studio agent chat turns")
+    ai_provider: Optional[str] = Field(default=None, description="AI provider override: gemini, openai, anthropic, groq, ollama")
+    api_key: Optional[str] = Field(default=None, description="API key for the selected AI provider")
 
 
 class JobStatusResponse(BaseModel):
@@ -202,3 +212,16 @@ class TokenStatusResponse(BaseModel):
     total_allocated: int
     tokens_used_total: int
     jobs_processed: int
+
+
+class ReelsAnalysisRunRequest(BaseModel):
+    post_ids: Optional[List[str]] = Field(default=None, description="Specific post_ids to analyze; None = all synced + samples/exports")
+    download_missing: bool = Field(default=False, description="Official Graph API fallback download for own verified account when local file is missing")
+    force: bool = Field(default=False, description="Re-analyze even if valid local analysis is already cached")
+    model_size: str = Field(default="base", description="Local Whisper model size")
+
+
+class RuleActionRequest(BaseModel):
+    rule: Optional[str] = Field(default=None, description="Exact rule text to approve or reject")
+    id: Optional[str] = Field(default=None, description="Rule id to approve or reject")
+

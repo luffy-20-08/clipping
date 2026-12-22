@@ -1,5 +1,5 @@
 """
-Video Processor module for AutoShorts pipeline.
+Video Processor module for Hookline pipeline.
 Executes FFmpeg template rendering (Auto Crop, Blurred Background, Split Screen)
 with strict NVIDIA NVENC hardware acceleration (h264_nvenc -preset p4),
 fast seeking (-ss and -to before -i), SubStation Alpha subtitle burning,
@@ -23,7 +23,7 @@ from pipeline.template_registry import (
     resolve_effective_template,
 )
 
-logger = logging.getLogger("autoshorts.video_processor")
+logger = logging.getLogger("hookline.video_processor")
 
 # Cached encoder result
 _CACHED_ENCODER: Optional[Tuple[str, List[str]]] = None

@@ -1,5 +1,120 @@
-﻿from pathlib import Path
+from pathlib import Path
+from typing import Dict, Optional
 import os
+import re
+
+# Project root & .env loading (pure stdlib; skipped when tests isolate BACKEND_BASE_DIR unless explicit)
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+_DEFAULT_DOTENV = PROJECT_ROOT / ".env"
+
+
+def load_dotenv(dotenv_path: Optional[Path] = None, override: bool = False) -> None:
+    """Loads key=value pairs from .env into os.environ without logging or printing secrets."""
+    path = Path(dotenv_path or os.getenv("HOOKLINE_DOTENV_PATH") or _DEFAULT_DOTENV)
+    if not path.is_file():
+        return
+    try:
+        for raw_line in path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("export "):
+                line = line[7:].strip()
+            if "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            if not key:
+                continue
+            val = val.strip()
+            if len(val) >= 2 and ((val[0] == val[-1] == '"') or (val[0] == val[-1] == "'")):
+                val = val[1:-1]
+            if override or key not in os.environ:
+                os.environ[key] = val
+    except OSError:
+        pass
+
+
+if os.getenv("HOOKLINE_DOTENV_PATH") or not os.getenv("BACKEND_BASE_DIR"):
+    load_dotenv()
+
+
+def active_dotenv_path() -> Path:
+    return Path(os.getenv("HOOKLINE_DOTENV_PATH") or _DEFAULT_DOTENV)
+
+
+def update_dotenv_keys(updates: Dict[str, str], dotenv_path: Optional[Path] = None) -> bool:
+    """Atomically updates or appends keys in .env and os.environ. Never prints values."""
+    path = Path(dotenv_path or active_dotenv_path())
+    for k, v in updates.items():
+        os.environ[k] = str(v)
+    if not path.exists():
+        return False
+    lines = path.read_text(encoding="utf-8").splitlines()
+    seen = set()
+    new_lines = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            raw_k = stripped.split("=", 1)[0].strip()
+            if raw_k.startswith("export "):
+                raw_k = raw_k[7:].strip()
+            if raw_k in updates:
+                new_lines.append(f"{raw_k}={updates[raw_k]}")
+                seen.add(raw_k)
+                continue
+        new_lines.append(line)
+    for k, v in updates.items():
+        if k not in seen:
+            new_lines.append(f"{k}={v}")
+    tmp = path.with_suffix(".env.tmp")
+    tmp.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    tmp.replace(path)
+    return True
+
+
+_SECRET_QUERY_RE = re.compile(
+    r"((?:access_token|client_secret|fb_exchange_token|ig_refresh_token|key)=)([^&\s\"']+)",
+    re.I,
+)
+_AUTH_HEADER_RE = re.compile(r"((?:Bearer|OAuth)\s+)([A-Za-z0-9._\-]{8,})", re.I)
+_TOKEN_VALUE_RE = re.compile(
+    r"\b(?:"
+    r"IGAA[A-Za-z0-9._-]+|"
+    r"EAA[A-Za-z0-9._-]+|"
+    r"AIza[0-9A-Za-z\-_]{20,}|"
+    r"sk-[A-Za-z0-9\-_]{16,}|"
+    r"gsk_[A-Za-z0-9]{16,}|"
+    r"ya29\.[A-Za-z0-9._-]+|"
+    r"GOCSPX-[A-Za-z0-9._-]+"
+    r")"
+)
+_SECRET_ENV_KEYS = (
+    "IG_ACCESS_TOKEN",
+    "META_APP_SECRET",
+    "YOUTUBE_CLIENT_SECRET",
+    "GEMINI_API_KEY",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GROQ_API_KEY",
+    "OPENVERSE_CLIENT_SECRET",
+)
+
+
+def redact_secrets(text: str) -> str:
+    """Scrubs tokens and API secrets from error strings and log lines."""
+    if not text:
+        return ""
+    s = str(text)
+    s = _SECRET_QUERY_RE.sub(r"\1[REDACTED]", s)
+    s = _AUTH_HEADER_RE.sub(r"\1[REDACTED]", s)
+    s = _TOKEN_VALUE_RE.sub("[REDACTED]", s)
+    for env_key in (*_SECRET_ENV_KEYS, *(k for k in list(os.environ) if k.startswith("ACCT_"))):
+        val = (os.getenv(env_key) or "").strip()
+        if len(val) >= 8 and val != "your_key_here":
+            s = s.replace(val, "[REDACTED]")
+    return s
+
 
 # Base directory for the backend
 BASE_DIR = Path(os.getenv("BACKEND_BASE_DIR") or Path(__file__).resolve().parent.parent).resolve()
@@ -14,9 +129,47 @@ AUDIO_DIR = STORAGE_DIR / "audio"
 # ever deleted by the user from the app. Default: <project>/Clips next to backend/ and frontend/.
 CLIPS_DIR = Path(os.getenv("CLIPS_DIR", str(BASE_DIR.parent / "Clips"))).resolve()
 
+# Learned editing rules document (at workspace root by default; isolated in tests via BASE_DIR)
+RULES_MD_PATH = Path(os.getenv("RULES_MD_PATH") or (BASE_DIR.parent / "RULES.md")).resolve()
+
+# Local user-dropped sample Reels directory (gitignored; isolated in tests via SAMPLES_DIR or BACKEND_BASE_DIR)
+SAMPLES_DIR = Path(os.getenv("SAMPLES_DIR") or (BASE_DIR.parent / "samples")).resolve()
+
+SAMPLES_README_TEXT = """# Local Reels Training Samples (`samples/`, gitignored)
+
+Drop your real Reels history here so the agent can analyze pacing, hooks, captions, loudness, and cuts locally with FFmpeg + Whisper (zero third-party uploads).
+
+## Folder Layout
+- `samples/exports/` — Final exported Reel `.mp4` files (ideally named with the IG post/media ID, shortcode, or clip ID, e.g. `17900123456.mp4` or `Cxyz123.mp4`).
+- `samples/sources/` — Original unedited source videos / stream VODs matching those exports (helps train trim & hook selection).
+- `samples/metadata/` — Optional `.json` or `.csv` manifests mapping exported filenames / `post_id` / `shortcode` to `caption`, `posted_at` (ISO timestamp), `source_video`, and metrics.
+
+## Training Readiness Targets
+- **20–30 Reels** with **48h+ post metrics** synced (views, reach, average watch time, shares, saves, likes, comments).
+- **High & low performers** — include both your best-performing and underperforming Reels so comparisons are meaningful.
+- **Final exports + original source videos** — lets the analyzer compare raw context vs final cut.
+- **Captions & posting times used** — include exact captions/hashtags and posting timestamps in IG sync or `samples/metadata/`.
+"""
+
+
+def ensure_samples_dirs(samples_dir: Optional[Path] = None) -> Path:
+    """Creates the gitignored samples/{exports,sources,metadata} layout and README.md if missing."""
+    root = Path(samples_dir or SAMPLES_DIR).resolve()
+    for sub in ("exports", "sources", "metadata"):
+        (root / sub).mkdir(parents=True, exist_ok=True)
+    readme = root / "README.md"
+    if not readme.exists():
+        readme.write_text(SAMPLES_README_TEXT, encoding="utf-8")
+    return root
+
+
 # Ensure all storage directories exist
 for directory in (STORAGE_DIR, UPLOADS_DIR, OUTPUT_DIR, AUDIO_DIR, CLIPS_DIR):
     directory.mkdir(parents=True, exist_ok=True)
+try:
+    ensure_samples_dirs()
+except OSError:
+    pass
 
 # Server Host & Port configuration
 HOST = os.getenv("HOST", "0.0.0.0")
@@ -98,4 +251,47 @@ HOOK_PAYOFF_KEYWORDS = [
     "shocking", "stop doing", "biggest mistake", "watch this",
     "you won't believe", "the truth about"
 ]
+
+# Instagram Graph API & Reels Publishing configuration
+ALLOWED_IG_GRAPH_HOSTS = frozenset({"graph.instagram.com", "graph.facebook.com"})
+IG_GRAPH_VERSION = (os.getenv("IG_GRAPH_VERSION", "v27.0") or "v27.0").strip()
+IG_GRAPH_HOST = (os.getenv("IG_GRAPH_HOST", "graph.instagram.com") or "graph.instagram.com").strip()
+IG_DAILY_POST_CAP = max(1, int(os.getenv("IG_DAILY_POST_CAP", "2") or "2"))
+IG_DRAFT_MODE_DEFAULT = os.getenv("IG_DRAFT_MODE_DEFAULT", "1").strip() != "0"
+IG_MIN_ELIGIBLE_REELS = max(1, int(os.getenv("IG_MIN_ELIGIBLE_REELS", "10") or "10"))
+IG_MIN_REEL_AGE_HOURS = max(0.0, float(os.getenv("IG_MIN_REEL_AGE_HOURS", "48") or "48"))
+IG_TOKEN_MAX_AGE_DAYS = 60
+IG_TOKEN_WARN_DAYS = 14
+IG_TOKEN_REFRESH_AFTER_DAYS = 20
+
+
+def get_ig_graph_host(host: Optional[str] = None) -> str:
+    """Validates and returns an official Instagram/Facebook Graph API host."""
+    raw = host if host is not None else (os.getenv("IG_GRAPH_HOST") or IG_GRAPH_HOST or "graph.instagram.com")
+    candidate = str(raw or "").strip().lower()
+    if not candidate:
+        candidate = "graph.instagram.com"
+    if candidate not in ALLOWED_IG_GRAPH_HOSTS:
+        raise ValueError(
+            f"Invalid Instagram Graph host '{candidate}'. Allowed hosts: {sorted(ALLOWED_IG_GRAPH_HOSTS)}"
+        )
+    return candidate
+
+
+def get_ig_graph_version() -> str:
+    return (os.getenv("IG_GRAPH_VERSION") or IG_GRAPH_VERSION or "v27.0").strip()
+
+
+def get_ig_daily_cap() -> int:
+    try:
+        return max(1, int(os.getenv("IG_DAILY_POST_CAP") or IG_DAILY_POST_CAP))
+    except (TypeError, ValueError):
+        return 2
+
+
+def get_ig_draft_mode_default() -> bool:
+    raw = os.getenv("IG_DRAFT_MODE_DEFAULT")
+    if raw is None:
+        return IG_DRAFT_MODE_DEFAULT
+    return raw.strip() != "0"
 

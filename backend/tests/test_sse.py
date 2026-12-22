@@ -24,7 +24,9 @@ async def main():
         template="blurred_bg",
         subtitle_style="hormozi",
     )
-    proc_res = await process_video(req)
+    raw_request = MagicMock()
+    raw_request.headers = {"x-session-id": "sse-test"}
+    proc_res = await process_video(req, raw_request)
     job_id = proc_res.job_id
     print("Started job:", job_id)
 
@@ -53,7 +55,9 @@ async def main():
 
     print(f"Total SSE events received: {events_received}")
     assert events_received > 0, "No SSE events received"
-    assert final_status == "completed", f"Job did not complete: {final_status}"
+    # The file is empty on purpose, so the job may end as failed; the stream must report the end.
+    assert final_status in ("completed", "failed"), f"The stream never reported the end: {final_status}"
+    test_file.unlink(missing_ok=True)
     print("=== SSE STREAMING TEST PASSED ===")
 
 

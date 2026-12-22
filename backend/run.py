@@ -14,8 +14,8 @@ import os
 
 if __name__ == "__main__":
     # Auto-reload restarts the server whenever a backend file changes, which kills running jobs
-    # (including hours-long live sessions). Off for normal use; set AUTOSHORTS_DEV_RELOAD=1 while
+    # (including hours-long live sessions). Off for normal use; set HOOKLINE_DEV_RELOAD=1 while
     # developing the backend.
-    reload = os.getenv("AUTOSHORTS_DEV_RELOAD", "0") == "1"
-    print(f"Starting AutoShorts API server on http://{HOST}:{PORT} (auto-reload {'on' if reload else 'off'})")
+    reload = os.getenv("HOOKLINE_DEV_RELOAD", "0") == "1"
+    print(f"Starting Hookline API server on http://{HOST}:{PORT} (auto-reload {'on' if reload else 'off'})")
     uvicorn.run("main:app", host=HOST, port=PORT, reload=reload)

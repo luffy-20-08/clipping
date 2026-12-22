@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional
 
 from core.config import CLIPS_DIR
 
-logger = logging.getLogger("autoshorts.clip_library")
+logger = logging.getLogger("hookline.clip_library")
 
 _lock = threading.Lock()
 _job_labels: Dict[str, str] = {}
@@ -135,9 +135,20 @@ def list_clips() -> List[Dict[str, Any]]:
         meta["file_path"] = str(mp4)
         meta["folder"] = str(sc.parent)
         meta["size_bytes"] = mp4.stat().st_size
+        _follow_moved_source(meta)
         clips.append(meta)
     clips.sort(key=lambda m: m.get("created_at", ""), reverse=True)
     return clips
+
+
+def _follow_moved_source(meta: Dict[str, Any]) -> None:
+    """The sidecar stores the edit source's full path. After the project folder was moved, the file
+    is still in today's edit_sources folder under the same name."""
+    src = (meta.get("edit") or {}).get("source")
+    if src and not Path(src).exists():
+        here = _edit_dir() / re.split(r"[\\/]", str(src))[-1]
+        if here.exists():
+            meta["edit"]["source"] = str(here)
 
 
 def find(clip_id: str) -> Optional[Dict[str, Any]]:

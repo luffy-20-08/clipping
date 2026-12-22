@@ -28,7 +28,7 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 
-logger = logging.getLogger("autoshorts.facecam")
+logger = logging.getLogger("hookline.facecam")
 
 SAMPLES = 16
 MIN_SCORE = 0.75

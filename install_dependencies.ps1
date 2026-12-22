@@ -1,10 +1,10 @@
 # ==============================================================================
-# AutoShorts AI - Windows Dependencies Installer
+# Hookline - Windows Dependencies Installer
 # Installs FFmpeg via winget and provides CUDA Toolkit instructions
 # ==============================================================================
 
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "   AutoShorts AI - System Dependency Installer (Windows)  " -ForegroundColor Cyan
+Write-Host "   Hookline - System Dependency Installer (Windows)  " -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -47,7 +47,7 @@ Write-Host ""
 # ------------------------------------------------------------------------------
 Write-Host "[2/2] NVIDIA GPU & CUDA Acceleration Setup" -ForegroundColor Yellow
 Write-Host ""
-Write-Host "AutoShorts AI comes with automatic CPU int8 fallback, so it runs 100% locally on any machine without a dedicated GPU." -ForegroundColor White
+Write-Host "Hookline comes with automatic CPU int8 fallback, so it runs 100% locally on any machine without a dedicated GPU." -ForegroundColor White
 Write-Host "However, to enable 10x-20x ultra-fast Whisper transcription on an NVIDIA GPU, you need the CUDA Toolkit runtime." -ForegroundColor White
 Write-Host ""
 Write-Host "IMPORTANT: GPU driver toolkits require a graphical installer with kernel-level driver registration and cannot be installed headlessly via CLI." -ForegroundColor Magenta
@@ -64,8 +64,8 @@ Write-Host ""
 Write-Host "After running the NVIDIA graphical installer:" -ForegroundColor White
 Write-Host "  1. Complete the standard on-screen wizard." -ForegroundColor Gray
 Write-Host "  2. Restart your terminal (or system) so CUDA DLLs (e.g. cublas64_12.dll) are loaded." -ForegroundColor Gray
-Write-Host "  3. AutoShorts AI will automatically detect CUDA and switch from CPU to GPU mode." -ForegroundColor Gray
+Write-Host "  3. Hookline will automatically detect CUDA and switch from CPU to GPU mode." -ForegroundColor Gray
 Write-Host ""
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "  Setup instructions complete! Ready to run AutoShorts AI." -ForegroundColor Green
+Write-Host "  Setup instructions complete! Ready to run Hookline." -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Cyan

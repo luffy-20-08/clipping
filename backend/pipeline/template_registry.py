@@ -1,5 +1,5 @@
 """
-Template Registry for AutoShorts Video Engine.
+Template Registry for Hookline Video Engine.
 
 Provides a registry of 9:16 vertical video templates:
 - auto_crop: Full Screen Auto-Crop with face tracking fallback
@@ -23,7 +23,7 @@ from typing import Dict, Any, Callable, Optional, Tuple
 
 from pipeline.face_tracker import face_tracker
 
-logger = logging.getLogger("autoshorts.template_registry")
+logger = logging.getLogger("hookline.template_registry")
 
 
 def escape_filter_path(path_str: str) -> str:

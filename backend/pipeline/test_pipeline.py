@@ -1,5 +1,5 @@
 ﻿"""
-Comprehensive Test Suite for AutoShorts AI & Video Processing Pipeline.
+Comprehensive Test Suite for Hookline & Video Processing Pipeline.
 Tests:
 1. Audio Extractor (16kHz mono WAV extraction)
 2. Subtitle Generator (Hormozi, Minimalist, Bold Neon ASS styling and word highlights)
@@ -22,6 +22,7 @@ from pathlib import Path
 pipeline_dir = Path(__file__).resolve().parent
 if str(pipeline_dir) not in sys.path:
     sys.path.insert(0, str(pipeline_dir))
+sys.path.insert(0, str(pipeline_dir.parent))  # for "from pipeline.x" / "from core.x"
 
 # Setup logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")

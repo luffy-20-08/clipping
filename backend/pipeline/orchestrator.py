@@ -1,5 +1,5 @@
 """
-Orchestrator module for AutoShorts pipeline.
+Orchestrator module for Hookline pipeline.
 Coordinates the end-to-end video processing workflow:
 Audio extraction -> Whisper transcription -> Highlight detection -> Subtitle generation -> FFmpeg rendering.
 """
@@ -24,7 +24,7 @@ except (ImportError, ValueError):
     from subtitle_generator import generate_ass_subtitles
     from video_processor import render_short_sync as render_short
 
-logger = logging.getLogger("autoshorts.orchestrator")
+logger = logging.getLogger("hookline.orchestrator")
 
 
 def process_video_job(

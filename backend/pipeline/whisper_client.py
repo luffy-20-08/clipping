@@ -1,5 +1,5 @@
 """
-Whisper Client module for AutoShorts pipeline.
+Whisper Client module for Hookline pipeline.
 Leverages faster-whisper with automatic CUDA/CPU acceleration, robust CUDA validation,
 and word-level timestamps.
 """
@@ -72,7 +72,7 @@ from core.config import CAPTION_LANGUAGE, WHISPER_LANGUAGE
 HINGLISH_PROMPT = "haan bhai yaar matlab accha theek hai kya nahi mujhe tum log dekho chalo bahut"
 HINGLISH_LANGS = {"hi", "ur", "pa", "mr", "gu", "bn", "ne"}   # what Hinglish speech is detected as
 
-logger = logging.getLogger("autoshorts.whisper_client")
+logger = logging.getLogger("hookline.whisper_client")
 
 
 def _notify_progress(callback: Optional[Callable], current_sec: float, total_sec: float) -> None:
@@ -209,24 +209,65 @@ class WhisperClient:
         cls._device_validated = ("cpu", "int8")
         return cls._device_validated
 
+    @staticmethod
+    def _is_missing_cache_error(err: Exception) -> bool:
+        name = type(err).__name__.lower()
+        msg = str(err).lower()
+        if any(k in name for k in ("localentrynotfound", "offline", "filenotfound")):
+            return True
+        return any(
+            k in msg
+            for k in (
+                "local_files_only",
+                "offline",
+                "not cached",
+                "cannot find",
+                "no such file",
+                "snapshot",
+                "unable to open file",
+                "model.bin",
+                "huggingface",
+            )
+        )
+
     @classmethod
-    def get_model(cls, model_size: str = "base", device: Optional[str] = "cuda", compute_type: Optional[str] = "float16") -> WhisperModel:
+    def get_model(
+        cls,
+        model_size: str = "base",
+        device: Optional[str] = "cuda",
+        compute_type: Optional[str] = "float16",
+        local_files_only: bool = False,
+    ) -> WhisperModel:
         """
         Retrieves or initializes a cached WhisperModel instance with automatic GPU/CPU fallback.
+        When local_files_only=True or HF_HUB_OFFLINE=1, forces zero network calls during load.
         """
         device = device or "cuda"
         compute_type = compute_type or "float16"
+        offline = bool(local_files_only or os.getenv("HF_HUB_OFFLINE") == "1")
 
         cache_key = f"{model_size}_{device}_{compute_type}"
         if cache_key in cls._models:
             return cls._models[cache_key]
 
-        logger.info(f"Loading faster-whisper model '{model_size}' on {device} ({compute_type})...")
+        logger.info(
+            f"Loading faster-whisper model '{model_size}' on {device} ({compute_type}, offline={offline})..."
+        )
+        prev_offline = os.environ.get("HF_HUB_OFFLINE")
+        if offline:
+            os.environ["HF_HUB_OFFLINE"] = "1"
         try:
-            model = WhisperModel(model_size, device=device, compute_type=compute_type)
+            load_kwargs: Dict[str, Any] = {"device": device, "compute_type": compute_type}
+            if offline:
+                load_kwargs["local_files_only"] = True
+            model = WhisperModel(model_size, **load_kwargs)
             cls._models[cache_key] = model
             return model
         except Exception as e:
+            if offline and cls._is_missing_cache_error(e) and device != "cuda":
+                raise RuntimeError(
+                    "Whisper model not cached locally (offline mode); download weights or run once while online."
+                ) from e
             if device == "cuda":
                 logger.warning(f"CUDA execution error ({type(e).__name__}: {e}). Falling back to faster CPU model...")
                 logger.warning("GPU unavailable, using faster CPU model")
@@ -235,10 +276,30 @@ class WhisperClient:
                 if fallback_key in cls._models:
                     return cls._models[fallback_key]
                 logger.info("Loading fallback faster-whisper model 'base' on cpu (int8)...")
-                fallback_model = WhisperModel("base", device="cpu", compute_type="int8")
-                cls._models[fallback_key] = fallback_model
-                return fallback_model
+                try:
+                    fb_kwargs: Dict[str, Any] = {"device": "cpu", "compute_type": "int8"}
+                    if offline:
+                        fb_kwargs["local_files_only"] = True
+                    fallback_model = WhisperModel("base", **fb_kwargs)
+                    cls._models[fallback_key] = fallback_model
+                    return fallback_model
+                except Exception as fb_err:
+                    if offline:
+                        raise RuntimeError(
+                            "Whisper model not cached locally (offline mode); download weights or run once while online."
+                        ) from fb_err
+                    raise
+            if offline:
+                raise RuntimeError(
+                    "Whisper model not cached locally (offline mode); download weights or run once while online."
+                ) from e
             raise
+        finally:
+            if offline:
+                if prev_offline is None:
+                    os.environ.pop("HF_HUB_OFFLINE", None)
+                else:
+                    os.environ["HF_HUB_OFFLINE"] = prev_offline
 
     @classmethod
     def transcribe(
@@ -249,6 +310,7 @@ class WhisperClient:
         initial_prompt: Optional[str] = None,
         progress_callback: Optional[Callable] = None,
         caption_language: Optional[str] = None,
+        local_files_only: bool = False,
     ) -> Dict[str, Any]:
         """
         Transcribes audio file with word-level timestamps and progress reporting.
@@ -289,7 +351,7 @@ class WhisperClient:
                 f"but extracted 16kHz audio length is {audio_dur:.1f}s (diff: {abs(audio_dur - media_dur):.1f}s > 2%)."
             )
 
-        model = cls.get_model(model_size=model_size)
+        model = cls.get_model(model_size=model_size, local_files_only=local_files_only)
         lang_code = resolve_whisper_language(language)
         mode = str(caption_language or CAPTION_LANGUAGE or "auto").lower().strip()
         hinglish = mode == "hinglish"
@@ -357,7 +419,12 @@ class WhisperClient:
                 logger.warning("GPU unavailable, using faster CPU model")
                 cls._device_validated = ("cpu", "int8")
                 model_size = "base"
-                model = cls.get_model(model_size="base", device="cpu", compute_type="int8")
+                model = cls.get_model(
+                    model_size="base",
+                    device="cpu",
+                    compute_type="int8",
+                    local_files_only=local_files_only,
+                )
                 segments_gen, info = model.transcribe(
                     waveform,
                     beam_size=5,
@@ -491,6 +558,7 @@ def transcribe_audio(
     model_size: str = "base",
     language: Optional[str] = None,
     progress_callback: Optional[Callable] = None,
+    local_files_only: bool = False,
 ) -> Dict[str, Any]:
     """
     Convenience function matching the pipeline specification.
@@ -500,6 +568,7 @@ def transcribe_audio(
         model_size=model_size,
         language=language,
         progress_callback=progress_callback,
+        local_files_only=local_files_only,
     )
 
 
@@ -513,11 +582,13 @@ class LocalTranscriber:
         model_size: str = "small",
         compute_type: str = "float16",
         device: str = "cuda",
+        local_files_only: bool = False,
     ):
         self.requested_model_size = model_size
         self.compute_type = compute_type
         self.device = device or "cuda"
         self.model_size = model_size
+        self.local_files_only = bool(local_files_only)
 
         try:
             cuda_count = ctranslate2.get_cuda_device_count()
@@ -528,6 +599,7 @@ class LocalTranscriber:
                 model_size=self.model_size,
                 device="cuda",
                 compute_type=self.compute_type,
+                local_files_only=self.local_files_only,
             )
             if WhisperClient._device_validated and WhisperClient._device_validated[0] == "cpu":
                 self.device = "cpu"
@@ -545,6 +617,7 @@ class LocalTranscriber:
                 model_size="base",
                 device="cpu",
                 compute_type="int8",
+                local_files_only=self.local_files_only,
             )
 
     def transcribe(
@@ -555,6 +628,7 @@ class LocalTranscriber:
         initial_prompt: Optional[str] = None,
         progress_callback: Optional[Callable] = None,
         caption_language: Optional[str] = None,
+        local_files_only: bool = False,
     ) -> Dict[str, Any]:
         """
         Transcribes audio using the configured model size and reports segment progress.
@@ -567,10 +641,20 @@ class LocalTranscriber:
             initial_prompt=initial_prompt,
             progress_callback=progress_callback,
             caption_language=caption_language,
+            local_files_only=bool(local_files_only or self.local_files_only),
         )
 
 
-def get_whisper_client(model_size: str = "small", compute_type: str = "float16") -> LocalTranscriber:
+def get_whisper_client(
+    model_size: str = "small",
+    compute_type: str = "float16",
+    local_files_only: bool = False,
+) -> LocalTranscriber:
     """Factory helper returning a LocalTranscriber instance configured for CUDA with CPU fallback."""
-    return LocalTranscriber(model_size=model_size, compute_type=compute_type, device="cuda")
+    return LocalTranscriber(
+        model_size=model_size,
+        compute_type=compute_type,
+        device="cuda",
+        local_files_only=local_files_only,
+    )
 

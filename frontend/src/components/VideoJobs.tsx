@@ -3,7 +3,7 @@
 import React from 'react';
 import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, Clock, FileVideo, Film, Link2, Loader2, Plus, X } from 'lucide-react';
 import { motion } from 'framer-motion';
-import OutputGallery from './OutputGallery';
+import ClipGallery from '@/components/agent/ClipGallery';
 import type { ClipOutput } from '@/types';
 
 /** One normal (not live) video being clipped, or clipped earlier in this backend run. */
@@ -43,10 +43,10 @@ function Badge({ v }: { v: VideoJobItem }) {
       : p === 'done'
       ? 'border-emerald-700/60 text-emerald-300 bg-emerald-950/30'
       : p === 'working'
-      ? 'border-violet-500/60 text-violet-200 bg-violet-600/15'
+      ? 'border-[var(--sign)] text-violet-200 bg-[var(--sign)]/15'
       : 'border-neutral-700 text-neutral-300 bg-neutral-800/60';
   return (
-    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-semibold shrink-0 ${tone}`}>
+    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-semibold shrink-0 ${tone}`}>
       {p === 'working' && <Loader2 className="w-3 h-3 animate-spin" />}
       {p === 'waiting' && <Clock className="w-3 h-3" />}
       {p === 'done' && <CheckCircle2 className="w-3 h-3" />}
@@ -87,8 +87,8 @@ export function CancelVideoButton({ v, onCancel, label = 'Cancel' }: { v: VideoJ
         onCancel(v.jobId);
       }}
       disabled={v.cancelling}
-      title="Stop clipping this video. Clips it already made stay in My Clips."
-      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-red-600 disabled:opacity-60 text-white text-[11px] font-semibold transition cursor-pointer shrink-0"
+      title="Stop clipping this video. Clips it already made stay in your library."
+      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-red-600 disabled:opacity-60 text-white text-xs font-semibold transition cursor-pointer shrink-0"
     >
       {v.cancelling ? <Loader2 className="w-3 h-3 animate-spin" /> : <X className="w-3 h-3" />}
       {v.cancelling ? 'Cancelling...' : label}
@@ -110,12 +110,12 @@ export function VideoJobCard({ v, onOpen, onCancel, compact = false }: { v: Vide
           onOpen();
         }
       }}
-      className={`w-full text-left bg-neutral-900/60 border border-neutral-800 hover:border-violet-500/70 rounded-xl ${compact ? 'p-4 space-y-2' : 'p-6 space-y-4'} transition cursor-pointer`}
+      className={`w-full text-left bg-neutral-900/60 border border-neutral-800 hover:border-[var(--sign)] rounded-xl ${compact ? 'p-4 space-y-2' : 'p-6 space-y-4'} transition cursor-pointer`}
     >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 space-y-1">
           <p className="text-sm font-semibold text-neutral-100 truncate">{v.title || v.source}</p>
-          <p className="flex items-center gap-1.5 text-[11px] font-mono text-neutral-500 truncate">
+          <p className="flex items-center gap-1.5 text-xs font-mono text-neutral-500 truncate">
             <SourceIcon className="w-3 h-3 shrink-0" />
             <span className="truncate">{v.source}</span>
           </p>
@@ -123,11 +123,11 @@ export function VideoJobCard({ v, onOpen, onCancel, compact = false }: { v: Vide
         <Badge v={v} />
       </div>
       <Bar v={v} />
-      <div className="flex items-center justify-between gap-4 text-[11px]">
+      <div className="flex items-center justify-between gap-4 text-xs">
         <span className={`truncate ${v.error ? 'text-red-300' : 'text-neutral-400'}`}>{v.error || v.stage}</span>
         <span className="flex items-center gap-2 shrink-0">
           <span className="font-mono text-neutral-400">
-            {isVideoRunning(v) ? `${Math.round(v.progress)}%` : `${v.clips.length} clips`}
+            {isVideoRunning(v) ? `${Math.round(v.progress)}%` : `${v.clips.length} ${v.clips.length === 1 ? 'clip' : 'clips'}`}
           </span>
           {onCancel && <CancelVideoButton v={v} onCancel={onCancel} />}
         </span>
@@ -166,9 +166,9 @@ export default function VideoJobs({ videos, selectedId, onSelect, libraryClips, 
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 md:p-8 space-y-5 shadow-lg">
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
             <div className="min-w-0 space-y-1.5">
-              <h2 className="text-lg md:text-xl font-bold text-slate-100 break-words">{selected.title || selected.source}</h2>
-              <p className="text-[11px] font-mono text-slate-400 break-all">{selected.source}</p>
-              <p className="text-[11px] font-mono text-slate-500">started {since(selected.startedAt)}</p>
+              <h2 className="text-lg md:text-xl sign-type text-slate-100 break-words">{selected.title || selected.source}</h2>
+              <p className="text-xs font-mono text-slate-400 break-all">{selected.source}</p>
+              <p className="text-xs font-mono text-slate-500">started {since(selected.startedAt)}</p>
             </div>
             <div className="flex items-center gap-2.5 shrink-0">
               <Badge v={selected} />
@@ -179,9 +179,9 @@ export default function VideoJobs({ videos, selectedId, onSelect, libraryClips, 
           <p className={`text-xs ${selected.error ? 'text-red-300' : 'text-slate-300'}`}>{selected.error || selected.stage}</p>
         </div>
         <div className="space-y-4">
-          <h3 className="text-sm font-bold text-slate-100">Clips from this video ({clips.length})</h3>
+          <h3 className="text-base sign-type text-slate-100">Clips from this video ({clips.length})</h3>
           {clips.length > 0 ? (
-            <OutputGallery clips={clips} onDeleteClip={onDeleteClip} onEditClip={onEditClip} />
+            <ClipGallery clips={clips} onDeleteClip={onDeleteClip} onEditClip={onEditClip} />
           ) : (
             <div className="bg-slate-900 border border-slate-800 rounded-xl p-8 text-center text-xs text-slate-400">
               {isVideoRunning(selected) ? 'No clips yet. Each one shows up here as soon as it renders.' : 'This video made no clips.'}
@@ -198,7 +198,7 @@ export default function VideoJobs({ videos, selectedId, onSelect, libraryClips, 
     <div className="space-y-8">
       <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <h2 className="text-2xl font-extrabold text-white">Videos</h2>
+          <h2 className="text-2xl sign-type text-white">Videos</h2>
           <p className="text-xs md:text-sm text-slate-400">
             <span className="font-mono text-slate-200">{running.length}</span> being clipped. Start as many as you like: two run at a time and the
             rest wait their turn.
@@ -210,7 +210,7 @@ export default function VideoJobs({ videos, selectedId, onSelect, libraryClips, 
               type="button"
               onClick={onClearFinished}
               className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs font-semibold transition cursor-pointer whitespace-nowrap"
-              title="Hide finished videos from this list. Their clips stay in My Clips."
+              title="Hide finished videos from this list. Their clips stay in your library."
             >
               Clear finished
             </button>
@@ -227,13 +227,13 @@ export default function VideoJobs({ videos, selectedId, onSelect, libraryClips, 
       </div>
       {videos.length === 0 && (
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-8 text-center text-xs md:text-sm text-slate-400">
-          No videos yet. Paste a link or upload a file on the Dashboard and press Create clips. Each one shows up here, and the
+          No videos yet. Add a link or a file under New clips and press Make clips. Each one shows up here, and the
           form is free again right away for the next video.
         </div>
       )}
       {running.length > 0 && (
         <div className="space-y-4">
-          <h3 className="text-sm font-bold text-slate-100">Running ({running.length})</h3>
+          <h3 className="text-base sign-type text-slate-100">Running ({running.length})</h3>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {running.map((v) => (
               <VideoJobCard key={v.jobId} v={v} onOpen={() => onSelect(v.jobId)} onCancel={onCancel} />
@@ -243,7 +243,7 @@ export default function VideoJobs({ videos, selectedId, onSelect, libraryClips, 
       )}
       {finished.length > 0 && (
         <div className="space-y-4">
-          <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+          <h3 className="text-base sign-type text-slate-100 flex items-center gap-2">
             <Film className="w-4 h-4 text-slate-400" /> Finished ({finished.length})
           </h3>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

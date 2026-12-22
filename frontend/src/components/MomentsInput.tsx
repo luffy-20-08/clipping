@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Clock, ImagePlus, Loader2, Star, X, AlertCircle } from 'lucide-react';
 import { uploadMomentScreenshot } from '@/lib/api';
+import { errorText } from '@/lib/errors';
 
 /** A screenshot of a moment the user wants clipped. The backend finds it in the video. */
 export interface MomentShot {
@@ -83,7 +84,7 @@ export default function MomentsInput({ value, onChange, isLink }: Props) {
     fresh.forEach((shot, i) => {
       uploadMomentScreenshot(images[i])
         .then((r) => patchShot(shot.key, { status: 'ready', screenshotId: r.fileId }))
-        .catch((e: unknown) => patchShot(shot.key, { status: 'error', error: e instanceof Error ? e.message : 'Upload failed' }));
+        .catch((e: unknown) => patchShot(shot.key, { status: 'error', error: errorText(e) }));
     });
   };
 
@@ -117,21 +118,21 @@ export default function MomentsInput({ value, onChange, isLink }: Props) {
             <span className="block text-xs font-semibold text-white">
               Clip-worthy moments <span className="text-slate-500 font-normal">(optional)</span>
             </span>
-            <span className="block text-[11px] text-slate-400">
+            <span className="block text-xs text-slate-400">
               {count > 0
                 ? `${count} moment${count === 1 ? '' : 's'} added. Each one becomes a clip.`
                 : 'Type times or add screenshots of the parts you want clipped.'}
             </span>
           </span>
         </span>
-        <span className="text-[11px] font-semibold text-blue-400 shrink-0">{open ? 'Hide' : count > 0 ? 'Edit' : 'Add'}</span>
+        <span className="text-xs font-semibold text-slate-200 shrink-0">{open ? 'Hide' : count > 0 ? 'Edit' : 'Add'}</span>
       </button>
 
       {open && (
         <div className="space-y-4">
           <label className="space-y-1.5 block">
-            <span className="text-[11px] font-semibold text-slate-300 flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-violet-400" /> Times, one per line
+            <span className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-slate-300" /> Times, one per line
             </span>
             <textarea
               value={value.text}
@@ -139,9 +140,9 @@ export default function MomentsInput({ value, onChange, isLink }: Props) {
               rows={4}
               placeholder={'1:02:30 he crashes the car\n12:00-12:45 the whole chase\nthe part where he finds Miami'}
               title="A time (h:mm:ss or m:ss) clips around that moment with some build-up. A range (12:00-12:45) is clipped exactly. Words without a time are searched in what is said."
-              className="w-full bg-slate-950/80 border border-slate-800 focus:border-violet-500 focus:ring-1 focus:ring-violet-500 rounded-xl px-3.5 py-2.5 text-[11px] font-mono text-white placeholder:text-slate-500 transition resize-y"
+              className="w-full bg-slate-950/80 border border-slate-800 focus:border-[var(--sign)] focus:ring-1 focus:ring-[var(--sign)] rounded-xl px-3.5 py-2.5 text-xs font-mono text-white placeholder:text-slate-500 transition resize-y"
             />
-            <span className="block text-[11px] text-slate-500">
+            <span className="block text-xs text-slate-500">
               A time clips around it, a range clips exactly, and words with no time are looked up in what is said.
             </span>
           </label>
@@ -160,7 +161,7 @@ export default function MomentsInput({ value, onChange, isLink }: Props) {
                 if (e.dataTransfer.files?.length) addFiles(e.dataTransfer.files);
               }}
               className={`rounded-xl p-5 text-center cursor-pointer transition border-2 border-dashed ${
-                dragging ? 'border-emerald-500 bg-emerald-500/10' : 'border-slate-700 hover:border-blue-500 bg-slate-900/50'
+                dragging ? 'border-emerald-500 bg-emerald-500/10' : 'border-slate-700 hover:border-[var(--sign)] bg-slate-900/50'
               }`}
               title="Screenshots of the video (full screen or the YouTube/Twitch page). The frame is found in the video; if the player time is visible, an AI provider can read it too."
             >
@@ -175,9 +176,9 @@ export default function MomentsInput({ value, onChange, isLink }: Props) {
                   e.target.value = '';
                 }}
               />
-              <ImagePlus className="w-5 h-5 text-blue-400 mx-auto mb-1.5" />
+              <ImagePlus className="w-5 h-5 text-slate-200 mx-auto mb-1.5" />
               <p className="text-xs font-semibold text-white">Add screenshots of moments</p>
-              <p className="text-[11px] text-slate-400 mt-0.5">Drop, click to pick, or paste with Ctrl+V. Each one is found in the video.</p>
+              <p className="text-xs text-slate-400 mt-0.5">Drop, click to pick, or paste with Ctrl+V. Each one is found in the video.</p>
             </div>
 
             {value.shots.length > 0 && (
@@ -189,7 +190,7 @@ export default function MomentsInput({ value, onChange, isLink }: Props) {
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={s.previewUrl} alt={`Screenshot ${i + 1}`} className="w-24 h-14 object-cover rounded-xl shrink-0 bg-slate-800" />
                       <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex items-center gap-2 text-[11px]">
+                        <div className="flex items-center gap-2 text-xs">
                           <span className="font-semibold text-white truncate">Screenshot {i + 1}</span>
                           {s.status === 'uploading' && (
                             <span className="flex items-center gap-1 text-slate-400">
@@ -210,8 +211,8 @@ export default function MomentsInput({ value, onChange, isLink }: Props) {
                             onChange={(e) => patchShot(s.key, { time: e.target.value })}
                             placeholder="time (optional)"
                             title="Roughly when it happens (h:mm:ss). Makes finding it faster and surer, and is used if the frame can't be found."
-                            className={`w-32 bg-slate-950/80 border rounded-xl px-2.5 py-1.5 text-[11px] font-mono text-white placeholder:text-slate-500 ${
-                              badTime ? 'border-rose-500' : 'border-slate-800 focus:border-blue-500'
+                            className={`w-32 bg-slate-950/80 border rounded-xl px-2.5 py-1.5 text-xs font-mono text-white placeholder:text-slate-500 ${
+                              badTime ? 'border-rose-500' : 'border-slate-800 focus:border-[var(--sign)]'
                             }`}
                           />
                           <input
@@ -220,7 +221,7 @@ export default function MomentsInput({ value, onChange, isLink }: Props) {
                             onChange={(e) => patchShot(s.key, { note: e.target.value })}
                             placeholder="what happens (optional)"
                             maxLength={120}
-                            className="min-w-0 flex-1 bg-slate-950/80 border border-slate-800 focus:border-blue-500 rounded-xl px-2.5 py-1.5 text-[11px] text-white placeholder:text-slate-500"
+                            className="min-w-0 flex-1 bg-slate-950/80 border border-slate-800 focus:border-[var(--sign)] rounded-xl px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
                           />
                         </div>
                       </div>
@@ -237,9 +238,9 @@ export default function MomentsInput({ value, onChange, isLink }: Props) {
                 })}
               </ul>
             )}
-            {uploading && <p className="text-[11px] text-slate-400">Wait for the screenshots to finish uploading before you start.</p>}
+            {uploading && <p className="text-xs text-slate-400">Wait for the screenshots to finish uploading before you start.</p>}
             {isLink && value.shots.length > 0 && (
-              <p className="text-[11px] text-slate-500">
+              <p className="text-xs text-slate-500">
                 For a link, a small low-quality copy of the video is downloaded to find the screenshots. Adding the time makes it much faster.
               </p>
             )}
@@ -253,7 +254,7 @@ export default function MomentsInput({ value, onChange, isLink }: Props) {
           >
             <span className="min-w-0">
               <span className="block text-xs font-semibold text-white">Only clip my moments</span>
-              <span className="block text-[11px] text-slate-400">
+              <span className="block text-xs text-slate-400">
                 {value.onlyMine ? 'No automatic picks.' : 'Automatic highlights fill the rest of the clip count.'}
               </span>
             </span>
@@ -261,7 +262,7 @@ export default function MomentsInput({ value, onChange, isLink }: Props) {
               <span className={`absolute top-1 w-4 h-4 rounded-xl bg-white shadow transition-all ${value.onlyMine ? 'left-5' : 'left-1'}`} />
             </span>
           </button>
-          {isLink && <p className="text-[11px] text-slate-500">Not used for streams that are live right now; those are clipped from chat and reactions.</p>}
+          {isLink && <p className="text-xs text-slate-500">Not used for streams that are live right now; those are clipped from chat and reactions.</p>}
         </div>
       )}
     </div>

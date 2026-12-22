@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from pipeline.live_chat import ChatMessage
 
-logger = logging.getLogger("autoshorts.vod_chat")
+logger = logging.getLogger("hookline.vod_chat")
 
 
 def parse_timestamp(value: Any) -> Optional[float]:

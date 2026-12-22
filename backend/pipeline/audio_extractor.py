@@ -1,5 +1,5 @@
 """
-Audio Extractor module for AutoShorts pipeline.
+Audio Extractor module for Hookline pipeline.
 Extracts 16kHz mono PCM WAV audio from video files using FFmpeg.
 """
 
@@ -9,7 +9,7 @@ import logging
 from pathlib import Path
 from typing import Optional
 
-logger = logging.getLogger("autoshorts.audio_extractor")
+logger = logging.getLogger("hookline.audio_extractor")
 
 
 def extract_audio(video_path: str, output_wav_path: str) -> str:

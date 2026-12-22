@@ -25,7 +25,7 @@ from pipeline.downloader import (
     resolve_live_stream_urls,
 )
 
-logger = logging.getLogger("autoshorts.live_recorder")
+logger = logging.getLogger("hookline.live_recorder")
 
 SEGMENT_SEC = 10
 SEG_FMT = "seg_%Y%m%d-%H%M%S.ts"

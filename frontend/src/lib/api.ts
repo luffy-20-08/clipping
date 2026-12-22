@@ -1,6 +1,35 @@
-import { InsightsData, LiveStats, JobStatus, SystemStatus, TokenStatus } from '@/types';
+import {
+  InsightsData,
+  JobStatus,
+  LiveStats,
+  PostQueueAddResponse,
+  QueueItem,
+  QueueSchedule,
+  QueueState,
+  ReelDraft,
+  ReelsAnalysisResponse,
+  ReelsAnalyticsReport,
+  ReelsDraftsResponse,
+  ReelsRulesResponse,
+  ReelsSyncResponse,
+  RunReelsAnalysisResponse,
+  SocialAccountsResponse,
+  SystemStatus,
+  TokenHealth,
+  TokenStatus,
+  TrainingReadiness,
+} from '@/types';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+import { answerText, API_BASE, BACKEND_DOWN, request, requestJson, unreachableText, xhrText } from './errors';
+
+export { API_BASE, BACKEND_DOWN };
+
+async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
+  return requestJson<T>(path.startsWith('http') ? path : `${API_BASE}${path}`, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+  });
+}
 
 export async function uploadVideoFile(
   file: File,
@@ -28,20 +57,15 @@ export async function uploadVideoFile(
             filePath: res.filePath || res.file_path || res.path || '',
           });
         } catch {
-          reject(new Error('Invalid JSON response from server'));
+          reject(new Error('The upload finished, but the answer could not be read. Try the upload again.'));
         }
       } else {
-        try {
-          const errRes = JSON.parse(xhr.responseText);
-          reject(new Error(errRes.detail || errRes.message || `Upload failed with status ${xhr.status}`));
-        } catch {
-          reject(new Error(`Upload failed with status ${xhr.status}`));
-        }
+        reject(new Error(xhrText(xhr)));
       }
     };
 
     xhr.onerror = () => {
-      reject(new Error('Network error during file upload'));
+      void unreachableText().then((t) => reject(new Error(t)));
     };
 
     const formData = new FormData();
@@ -56,15 +80,10 @@ export async function uploadChatFile(
   const formData = new FormData();
   formData.append('file', file);
 
-  const res = await fetch(`${API_BASE}/api/upload-chat`, {
+  const res = await request(`${API_BASE}/api/upload-chat`, {
     method: 'POST',
     body: formData,
   });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: 'Failed to upload chat log' }));
-    throw new Error(err.detail || err.message || 'Failed to upload chat log');
-  }
 
   const data = await res.json();
   return {
@@ -74,21 +93,10 @@ export async function uploadChatFile(
   };
 }
 
-/** Uploads a screenshot of a moment to clip (found in the video by the backend). */
 export async function uploadMomentScreenshot(file: File): Promise<{ fileId: string; filePath: string }> {
   const formData = new FormData();
   formData.append('file', file, file.name || 'screenshot.png');
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}/api/upload-screenshot`, { method: 'POST', body: formData });
-  } catch {
-    throw new Error('Could not reach the backend. Start it with .\\start.ps1 (or run.py in backend/) and try again.');
-  }
-  if (!res.ok) {
-    if (res.status === 404) throw new Error('The backend is missing the screenshot route. Restart run.py to load it.');
-    const err = await res.json().catch(() => ({ detail: 'Upload failed' }));
-    throw new Error(err.detail || err.message || 'Upload failed');
-  }
+  const res = await request(`${API_BASE}/api/upload-screenshot`, { method: 'POST', body: formData });
   const data = await res.json();
   return { fileId: data.file_id || data.fileId || '', filePath: data.file_path || data.filePath || '' };
 }
@@ -99,22 +107,11 @@ export async function uploadLogoFile(
   const formData = new FormData();
   formData.append('file', file);
 
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}/api/upload-logo`, { method: 'POST', body: formData });
-  } catch {
-    throw new Error('Could not reach the backend. Start it with .\\start.ps1 (or run.py in backend/) and try again.');
-  }
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: 'Failed to upload logo' }));
-    if (res.status === 404) throw new Error('The backend is missing the logo upload route. Restart run.py to load it.');
-    throw new Error(err.detail || err.message || 'Failed to upload logo');
-  }
+  const res = await request(`${API_BASE}/api/upload-logo`, { method: 'POST', body: formData });
   const data = await res.json();
   return { filePath: data.file_path || data.filePath || '', filename: data.filename || file.name };
 }
 
-/** Preview URL for a logo saved by uploadLogoFile, or null for a path/URL typed by hand. */
 export function logoPreviewUrl(path: string): string | null {
   const p = path.trim();
   if (/^https?:\/\//i.test(p)) return p;
@@ -125,18 +122,13 @@ export function logoPreviewUrl(path: string): string | null {
 export async function registerLocalPath(
   filePath: string
 ): Promise<{ fileId: string; filePath: string }> {
-  const res = await fetch(`${API_BASE}/api/register-path`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ filePath, file_path: filePath }),
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: 'Failed to register local path' }));
-    throw new Error(err.detail || err.message || 'Failed to register local path');
-  }
-
-  const data = await res.json();
+  const data = await apiJson<{ fileId?: string; file_id?: string; id?: string; filePath?: string; file_path?: string }>(
+    '/api/register-path',
+    {
+      method: 'POST',
+      body: JSON.stringify({ filePath, file_path: filePath }),
+    }
+  );
   return {
     fileId: data.fileId || data.file_id || data.id || '',
     filePath: data.filePath || data.file_path || filePath,
@@ -153,9 +145,8 @@ export async function startProcessing(payload: {
   template: string;
   subtitleStyle: string;
 }): Promise<{ jobId: string }> {
-  const res = await fetch(`${API_BASE}/api/process`, {
+  const data = await apiJson<{ jobId?: string; job_id?: string; id?: string }>('/api/process', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       ...payload,
       file_id: payload.fileId,
@@ -166,47 +157,21 @@ export async function startProcessing(payload: {
       subtitle_style: payload.subtitleStyle,
     }),
   });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: 'Failed to start processing' }));
-    throw new Error(err.detail || err.message || 'Failed to start processing');
-  }
-
-  const data = await res.json();
   return {
-    jobId: data.jobId || data.job_id || data.id,
+    jobId: data.jobId || data.job_id || data.id || '',
   };
 }
 
 export async function getJobStatus(jobId: string): Promise<JobStatus> {
-  const res = await fetch(`${API_BASE}/api/jobs/${jobId}`);
-  if (!res.ok) {
-    throw new Error(`Failed to fetch job status: ${res.statusText}`);
-  }
-  return res.json();
+  return apiJson<JobStatus>(`/api/jobs/${encodeURIComponent(jobId)}`);
 }
 
 export async function getTokenStatus(): Promise<TokenStatus> {
-  const res = await fetch(`${API_BASE}/api/tokens`);
-  if (!res.ok) {
-    return {
-      tokens_remaining: 50000,
-      total_allocated: 50000,
-      tokens_used_total: 0,
-      jobs_processed: 0,
-    };
-  }
-  return res.json();
+  return apiJson<TokenStatus>('/api/tokens');
 }
 
 export async function refillTokens(): Promise<TokenStatus> {
-  const res = await fetch(`${API_BASE}/api/tokens/refill`, {
-    method: 'POST',
-  });
-  if (!res.ok) {
-    throw new Error('Failed to refill tokens');
-  }
-  return res.json();
+  return apiJson<TokenStatus>('/api/tokens/refill', { method: 'POST' });
 }
 
 export interface LiveSessionRecord {
@@ -221,15 +186,11 @@ export interface LiveSessionRecord {
   error_message?: string | null;
 }
 
-/** Live sessions still recording on the backend (several can run at once). */
 export async function listLiveSessions(): Promise<LiveSessionRecord[]> {
-  const res = await fetch(`${API_BASE}/api/live`);
-  if (!res.ok) throw new Error(`Could not list live sessions (HTTP ${res.status})`);
-  const data = await res.json();
+  const data = await apiJson<{ sessions?: LiveSessionRecord[] }>('/api/live');
   return data.sessions || [];
 }
 
-/** A normal (not live) clipping job as listed by GET /api/videos. */
 export interface VideoJobRecord {
   job_id: string;
   status: string;
@@ -245,26 +206,12 @@ export interface VideoJobRecord {
 }
 
 export async function listVideoJobs(): Promise<VideoJobRecord[]> {
-  const res = await fetch(`${API_BASE}/api/videos`);
-  if (!res.ok) throw new Error(`Could not list videos (HTTP ${res.status})`);
-  const data = await res.json();
+  const data = await apiJson<{ videos?: VideoJobRecord[] }>('/api/videos');
   return data.videos || [];
 }
 
-/** Cancels a normal (not live) video that is waiting or being clipped. */
 export async function cancelVideoJob(jobId: string): Promise<void> {
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}/api/jobs/${jobId}/cancel`, { method: 'POST' });
-  } catch {
-    throw new Error('Could not reach the backend. Start it with .\\start.ps1 (or run.py in backend/) and try again.');
-  }
-  if (!res.ok) {
-    if (res.status === 404 && !(await res.clone().text()).includes('Job not found'))
-      throw new Error('The backend is missing the cancel route. Restart run.py to load it.');
-    const err = await res.json().catch(() => ({ detail: 'Could not cancel' }));
-    throw new Error(err.detail || 'Could not cancel');
-  }
+  await request(`${API_BASE}/api/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
 }
 
 export interface CookieTestResult {
@@ -273,24 +220,15 @@ export interface CookieTestResult {
   message: string;
 }
 
-/** Can the backend read this browser's YouTube sign-in? (read locally; only counts come back) */
 export async function testBrowserCookies(browser: string): Promise<CookieTestResult> {
-  const res = await fetch(`${API_BASE}/api/cookies/test`, {
+  return apiJson<CookieTestResult>('/api/cookies/test', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ browser }),
   });
-  if (!res.ok) throw new Error(`Cookie test failed (HTTP ${res.status}). Restart the backend and try again.`);
-  return res.json();
 }
 
-/** Ends a running live chat-spike session; detected spikes still render, then the job completes. */
 export async function stopLiveJob(jobId: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/jobs/${jobId}/stop`, { method: 'POST' });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `Could not stop the live session (HTTP ${res.status})`);
-  }
+  await apiJson(`/api/jobs/${encodeURIComponent(jobId)}/stop`, { method: 'POST' });
 }
 
 export function subscribeJobEvents(
@@ -298,7 +236,7 @@ export function subscribeJobEvents(
   onUpdate: (data: JobStatus) => void,
   onError?: (err: unknown) => void
 ): () => void {
-  const url = `${API_BASE}/api/jobs/${jobId}/events`;
+  const url = `${API_BASE}/api/jobs/${encodeURIComponent(jobId)}/events`;
   const eventSource = new EventSource(url);
 
   eventSource.addEventListener('status', (event: MessageEvent) => {
@@ -323,39 +261,19 @@ export function subscribeJobEvents(
   };
 }
 
+/** Throws when the backend cannot be reached, so callers never show made-up hardware details. */
 export async function getSystemStatus(): Promise<SystemStatus> {
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
-    const res = await fetch(`${API_BASE}/api/system/status`, {
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
-    if (!res.ok) {
-      throw new Error('System status unreachable');
-    }
-    const data = await res.json();
-    return {
-      ffmpegAvailable: Boolean(data.ffmpegAvailable ?? data.ffmpeg_available),
-      hardwareAccel: data.hardwareAccel ?? data.hardware_accel ?? 'CPU',
-      device: data.device ?? 'Online',
-      ollamaAvailable: Boolean(data.ollamaAvailable ?? data.ollama_available),
-    };
-  } catch {
-    return {
-      ffmpegAvailable: false,
-      hardwareAccel: 'CPU',
-      device: 'Backend Offline',
-      ollamaAvailable: false,
-    };
-  }
+  const data = await apiJson<Record<string, unknown>>('/api/system/status', {
+    signal: AbortSignal.timeout(10000),
+  });
+  return {
+    ffmpegAvailable: Boolean(data.ffmpegAvailable ?? data.ffmpeg_available),
+    hardwareAccel: String(data.hardwareAccel ?? data.hardware_accel ?? 'CPU'),
+    device: String(data.device ?? ''),
+    ollamaAvailable: Boolean(data.ollamaAvailable ?? data.ollama_available),
+  };
 }
 
-// ------------------------------------------------------------------------------
-// Clip library: every finished clip is kept in the Clips folder until the user deletes it.
-// ------------------------------------------------------------------------------
-
-/** Raw clip record from the backend (ClipInfo fields + library info). */
 export interface LibraryClipRecord {
   id: string;
   title?: string;
@@ -388,6 +306,7 @@ export interface LibraryClipRecord {
   thumbnail_url?: string;
   editable?: boolean;
   edited_at?: string;
+  agent_notes?: string[];
   job_label?: string;
   file_path?: string;
   folder?: string;
@@ -396,71 +315,261 @@ export interface LibraryClipRecord {
 }
 
 export async function getLibrary(): Promise<{ folder: string; clips: LibraryClipRecord[] }> {
-  const res = await fetch(`${API_BASE}/api/library`);
-  if (!res.ok) throw new Error(`Could not load the Clips library (HTTP ${res.status}). Is the backend running?`);
-  return res.json();
+  return apiJson<{ folder: string; clips: LibraryClipRecord[] }>('/api/library');
 }
 
-/** Permanently deletes a clip's video file from the Clips folder. */
 export async function deleteLibraryClip(clipId: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/library/${encodeURIComponent(clipId)}`, { method: 'DELETE' });
-  if (!res.ok && res.status !== 404) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `Delete failed (HTTP ${res.status})`);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api/library/${encodeURIComponent(clipId)}`, { method: 'DELETE' });
+  } catch {
+    throw new Error(await unreachableText());
   }
+  // already gone is fine
+  if (!res.ok && res.status !== 404) throw new Error(answerText(res.status, await res.json().catch(() => null)));
 }
 
-/** Permanently deletes every clip in My Clips (only after the user confirmed twice). */
 export async function deleteAllLibraryClips(): Promise<{ deleted: number; kept_live: number; failed: { id: string; title?: string; error: string }[] }> {
-  const res = await fetch(`${API_BASE}/api/library/delete-all`, {
+  return apiJson('/api/library/delete-all', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ confirm: 'DELETE ALL' }),
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.detail || `Delete failed (HTTP ${res.status})`);
-  return data;
 }
 
-/** Opens the Clips folder (or one clip's job folder) in File Explorer on this PC. */
 export async function openClipsFolder(clipId?: string): Promise<void> {
   const q = clipId ? `?clip_id=${encodeURIComponent(clipId)}` : '';
-  const res = await fetch(`${API_BASE}/api/library/open-folder${q}`, { method: 'POST' });
-  if (!res.ok) throw new Error(`Could not open the folder (HTTP ${res.status})`);
+  await apiJson(`/api/library/open-folder${q}`, { method: 'POST' });
 }
 
-/** Re-writes one clip's post title, description, hashtags and thumbnail (re-transcribes the clip). */
 export async function regenerateClipPost(clipId: string): Promise<LibraryClipRecord> {
-  const res = await fetch(`${API_BASE}/api/library/${encodeURIComponent(clipId)}/post`, { method: 'POST' });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `Could not write the post (HTTP ${res.status})`);
-  }
-  return res.json();
+  return apiJson<LibraryClipRecord>(`/api/library/${encodeURIComponent(clipId)}/post`, { method: 'POST' });
 }
 
-/** Starts (or reports) the background job that writes posts for clips that have none. */
 export async function generateMissingPosts(start: boolean): Promise<{ running: boolean; done: number; total: number }> {
-  const res = await fetch(`${API_BASE}/api/library/posts/missing`, { method: start ? 'POST' : 'GET' });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return apiJson<{ running: boolean; done: number; total: number }>('/api/library/posts/missing', {
+    method: start ? 'POST' : 'GET',
+  });
 }
 
-/** YouTube + Instagram stats for the Insights page. `refresh` skips the few-minute cache. */
+// ---------------------------------------------------------------------------
+// Social, Insights, Drafts & Post Queue
+// ---------------------------------------------------------------------------
+
 export async function getInsights(refresh = false): Promise<InsightsData> {
-  const res = await fetch(`${API_BASE}/api/social/insights${refresh ? '?refresh=true' : ''}`);
-  if (!res.ok) throw new Error(`Could not load insights (HTTP ${res.status}).`);
-  return res.json();
+  return apiJson<InsightsData>(`/api/social/insights${refresh ? '?refresh=true' : ''}`);
 }
 
-/** Google sign-in link that asks again for upload + stats permissions (opens in a popup). */
 export async function getYouTubeAuthUrl(accountId?: string): Promise<string> {
-  const res = await fetch(`${API_BASE}/api/social/youtube/auth-url`, {
+  const data = await apiJson<{ url: string }>('/api/social/youtube/auth-url', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(accountId ? { account_id: accountId } : {}),
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
   return data.url;
+}
+
+export async function startYouTubeOAuth(payload: {
+  client_id?: string;
+  client_secret?: string;
+  account_id?: string;
+}): Promise<string> {
+  const data = await apiJson<{ url: string }>('/api/social/youtube/auth-url', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return data.url;
+}
+
+export async function getSocialAccounts(): Promise<SocialAccountsResponse> {
+  return apiJson<SocialAccountsResponse>('/api/social/accounts');
+}
+
+export async function connectInstagram(payload: {
+  access_token: string;
+  business_id?: string;
+}): Promise<{ connected: boolean; name: string; token_health?: TokenHealth | null }> {
+  return apiJson('/api/social/instagram/connect', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function refreshInstagramToken(accountId?: string): Promise<{ refreshed: boolean; token_health?: TokenHealth | null }> {
+  return apiJson('/api/social/instagram/refresh', {
+    method: 'POST',
+    body: JSON.stringify(accountId ? { account_id: accountId } : {}),
+  });
+}
+
+export async function exchangeInstagramToken(shortLivedToken: string): Promise<{
+  connected?: boolean;
+  name?: string;
+  token_health?: TokenHealth | null;
+  [key: string]: unknown;
+}> {
+  return apiJson('/api/social/instagram/exchange', {
+    method: 'POST',
+    body: JSON.stringify({ short_lived_token: shortLivedToken }),
+  });
+}
+
+export async function disconnectSocialAccount(accountId: string): Promise<{ disconnected: string }> {
+  return apiJson(`/api/social/accounts/${encodeURIComponent(accountId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function getPostQueue(): Promise<QueueState> {
+  return apiJson<QueueState>('/api/post-queue');
+}
+
+export async function updatePostQueueSchedule(changes: Partial<QueueSchedule>): Promise<QueueState> {
+  return apiJson<QueueState>('/api/post-queue/schedule', {
+    method: 'PUT',
+    body: JSON.stringify(changes),
+  });
+}
+
+export async function addToPostQueue(payload: {
+  clip_id: string;
+  platforms?: ('youtube' | 'instagram')[];
+  title?: string;
+  caption?: string;
+  hashtags?: string[];
+  accounts?: string[];
+  approved_draft_id?: string;
+}): Promise<PostQueueAddResponse> {
+  return apiJson<PostQueueAddResponse>('/api/post-queue', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updatePostQueueItem(
+  itemId: string,
+  body: Record<string, unknown>
+): Promise<QueueItem> {
+  return apiJson<QueueItem>(`/api/post-queue/${encodeURIComponent(itemId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  });
+}
+
+export async function removePostQueueItem(itemId: string): Promise<{ removed: string }> {
+  return apiJson<{ removed: string }>(`/api/post-queue/${encodeURIComponent(itemId)}`, {
+    method: 'DELETE',
+  });
+}
+
+/** Your OK for one queued post. Nothing in the queue is posted without it while draft mode is on. */
+export async function approvePostQueueItem(itemId: string): Promise<QueueItem> {
+  return apiJson<QueueItem>(`/api/post-queue/${encodeURIComponent(itemId)}/approve`, { method: 'POST' });
+}
+
+export async function postQueueItemNow(itemId: string): Promise<{ posting: string }> {
+  return apiJson<{ posting: string }>(`/api/post-queue/${encodeURIComponent(itemId)}/post-now`, {
+    method: 'POST',
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Reels Intelligence, Local Content Analysis, Training Readiness, Rules & Drafts
+// ---------------------------------------------------------------------------
+
+export async function getTrainingReadiness(): Promise<TrainingReadiness> {
+  return apiJson<TrainingReadiness>('/api/reels/training-readiness');
+}
+
+export async function getReelsAnalysis(): Promise<ReelsAnalysisResponse> {
+  return apiJson<ReelsAnalysisResponse>('/api/reels/analysis');
+}
+
+export async function runReelsAnalysis(payload?: {
+  post_ids?: string[];
+  download_missing?: boolean;
+  force?: boolean;
+}): Promise<RunReelsAnalysisResponse> {
+  return apiJson<RunReelsAnalysisResponse>('/api/reels/analysis/run', {
+    method: 'POST',
+    body: JSON.stringify(payload || {}),
+  });
+}
+
+export async function syncReelsAnalytics(options?: {
+  refresh?: boolean;
+  analyze_local?: boolean;
+}): Promise<ReelsSyncResponse> {
+  const params = new URLSearchParams();
+  params.set('refresh', String(options?.refresh ?? true));
+  if (options?.analyze_local !== undefined) {
+    params.set('analyze_local', String(options.analyze_local));
+  }
+  return apiJson<ReelsSyncResponse>(`/api/reels/analytics/sync?${params.toString()}`, {
+    method: 'POST',
+  });
+}
+
+export async function getReelsAnalyticsReport(): Promise<ReelsAnalyticsReport> {
+  return apiJson<ReelsAnalyticsReport>('/api/reels/analytics/report');
+}
+
+export async function getReelsRules(): Promise<ReelsRulesResponse> {
+  return apiJson<ReelsRulesResponse>('/api/reels/rules');
+}
+
+export async function approveReelsRule(payload: { id?: string; rule?: string }): Promise<ReelsRulesResponse> {
+  return apiJson<ReelsRulesResponse>('/api/reels/rules/approve', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function rejectReelsRule(payload: { id?: string; rule?: string }): Promise<ReelsRulesResponse> {
+  return apiJson<ReelsRulesResponse>('/api/reels/rules/reject', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getReelsDrafts(status?: string): Promise<ReelsDraftsResponse> {
+  const q = status ? `?status=${encodeURIComponent(status)}` : '';
+  return apiJson<ReelsDraftsResponse>(`/api/reels/drafts${q}`);
+}
+
+export async function createReelDraft(payload: {
+  clip_id?: string;
+  reel_path?: string;
+  account_id?: string;
+  ai_provider?: string;
+  api_key?: string;
+}): Promise<ReelDraft> {
+  return apiJson<ReelDraft>('/api/reels/drafts', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function approveReelDraft(
+  draftId: string,
+  payload: {
+    option_index?: number;
+    custom_caption?: string;
+    approved_time?: string;
+    publish_now?: boolean;
+    account_id?: string;
+  }
+): Promise<ReelDraft> {
+  return apiJson<ReelDraft>(`/api/reels/drafts/${encodeURIComponent(draftId)}/approve`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function rejectReelDraft(draftId: string): Promise<ReelDraft> {
+  return apiJson<ReelDraft>(`/api/reels/drafts/${encodeURIComponent(draftId)}/reject`, {
+    method: 'POST',
+  });
+}
+
+export async function getReelsPublishLog(limit = 50): Promise<{ logs: ReelsDraftsResponse['logs']; csv_path: string }> {
+  return apiJson(`/api/reels/publish-log?limit=${limit}`);
 }

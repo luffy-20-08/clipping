@@ -19,6 +19,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { errorText, requestJson } from '@/lib/errors';
+import { ErrorNote } from '@/components/agent/ui';
 
 /** Rules a campaign's clips follow (backend pipeline/campaigns.py build_rules). */
 export interface CampaignRules {
@@ -152,13 +154,10 @@ export const momentsText = (moments: StreamMoment[]) =>
     .join('\n');
 
 const input =
-  'w-full bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500';
+  'w-full bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[var(--sign)]';
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...init });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
-  return data as T;
+  return requestJson<T>(url, { headers: { 'Content-Type': 'application/json' }, ...init });
 }
 
 /** Short list of the rules, for the dashboard chip and the cards. */
@@ -198,7 +197,7 @@ export default function Campaigns({ apiBase, notify, activeId, onUse }: Campaign
   const [tab, setTab] = useState<'find' | 'mine'>('find');
   const [browse, setBrowse] = useState<{ campaigns: Campaign[]; sources: Source[]; updated_at: string } | null>(null);
   const [saved, setSaved] = useState<Campaign[]>([]);
-  const [offline, setOffline] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState('');
   const [platform, setPlatform] = useState<PlatformFilter>('all');
@@ -213,10 +212,10 @@ export default function Campaigns({ apiBase, notify, activeId, onUse }: Campaign
   const loadSaved = useCallback(async () => {
     try {
       setSaved((await call<{ campaigns: Campaign[] }>(`${apiBase}/api/campaigns/saved`)).campaigns);
-    } catch {
-      /* the browse call reports offline */
+    } catch (e) {
+      notify('error', 'My campaigns did not load', errorText(e));
     }
-  }, [apiBase]);
+  }, [apiBase, notify]);
 
   const load = useCallback(
     async (refresh: boolean) => {
@@ -227,9 +226,9 @@ export default function Campaigns({ apiBase, notify, activeId, onUse }: Campaign
           loadSaved(),
         ]);
         setBrowse(b);
-        setOffline(false);
-      } catch {
-        setOffline(true);
+        setLoadError(null);
+      } catch (e) {
+        setLoadError(errorText(e));
       } finally {
         setLoading(false);
       }
@@ -275,7 +274,7 @@ export default function Campaigns({ apiBase, notify, activeId, onUse }: Campaign
       }
       await loadSaved();
     } catch (e) {
-      notify('error', 'That did not work', e instanceof Error ? e.message : String(e));
+      notify('error', 'That did not work', errorText(e));
     } finally {
       setBusy(null);
     }
@@ -296,7 +295,7 @@ export default function Campaigns({ apiBase, notify, activeId, onUse }: Campaign
       setOpenId(c.id);
       notify('success', 'Campaign added', c.import_note || 'Check the rules it found and fix anything that is off.');
     } catch (e) {
-      notify('error', 'Could not add the campaign', e instanceof Error ? e.message : String(e));
+      notify('error', 'Could not add the campaign', errorText(e));
     } finally {
       setBusy(null);
     }
@@ -304,41 +303,39 @@ export default function Campaigns({ apiBase, notify, activeId, onUse }: Campaign
 
   const chip = (active: boolean) =>
     `px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-colors border ${
-      active ? 'bg-blue-600 text-white border-blue-500' : 'bg-slate-950/60 text-slate-400 hover:text-slate-100 border-slate-800'
+      active ? 'bg-blue-600 text-white border-[var(--sign)]' : 'bg-slate-950/60 text-slate-400 hover:text-slate-100 border-slate-800'
     }`;
 
-  if (offline && !browse) {
-    return (
-      <p className="text-sm text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl p-6">
-        Could not reach the backend. Start it with <span className="font-mono text-[11px]">.\start.ps1</span> (or{' '}
-        <span className="font-mono text-[11px]">backend\venv\Scripts\python.exe backend\run.py</span>) and press Refresh.
-      </p>
-    );
+  if (loadError && !browse) {
+    return <ErrorNote title="Could not load the campaigns" message={loadError} onRetry={() => void load(true)} />;
   }
 
   return (
     <div className="space-y-8">
+      {loadError && (
+        <ErrorNote title="Could not refresh the campaigns" message={<>{loadError} The list below is from the last time it worked.</>} onRetry={() => void load(true)} />
+      )}
       {/* Sources */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {(browse?.sources || []).map((s) => (
           <div key={s.id} className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-1.5" title={s.about}>
             <div className="flex items-center gap-2">
               <span className="text-sm font-bold text-white">{s.name}</span>
-              {s.by && <span className="text-[11px] text-slate-500">by {s.by}</span>}
+              {s.by && <span className="text-xs text-slate-500">by {s.by}</span>}
               <a href={s.url} target="_blank" rel="noreferrer" className="ml-auto text-slate-400 hover:text-white" aria-label={`Open ${s.name}`}>
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
             </div>
             {s.live ? (
               s.error ? (
-                <p className="text-[11px] text-rose-300 line-clamp-2">{s.error}</p>
+                <p className="text-xs text-rose-300 line-clamp-2">{s.error}</p>
               ) : (
-                <p className="text-[11px] text-slate-400">
+                <p className="text-xs text-slate-400">
                   <span className="font-mono text-emerald-300">{s.count}</span> live campaigns
                 </p>
               )
             ) : (
-              <p className="text-[11px] text-slate-400">Add by link (the site can&apos;t be listed here)</p>
+              <p className="text-xs text-slate-400">Add by link (the site can&apos;t be listed here)</p>
             )}
           </div>
         ))}
@@ -353,7 +350,7 @@ export default function Campaigns({ apiBase, notify, activeId, onUse }: Campaign
             Find campaigns
           </button>
           <button type="button" onClick={() => setTab('mine')} className={chip(tab === 'mine')}>
-            My campaigns <span className="font-mono text-[11px]">{saved.length}</span>
+            My campaigns <span className="font-mono text-xs">{saved.length}</span>
           </button>
           <span className="w-px h-6 bg-slate-800 mx-1" />
           {(['all', 'youtube', 'instagram', 'tiktok'] as PlatformFilter[]).map((p) => (
@@ -365,7 +362,7 @@ export default function Campaigns({ apiBase, notify, activeId, onUse }: Campaign
             type="button"
             onClick={() => setPostableOnly((v) => !v)}
             className={chip(postableOnly)}
-            title="Only campaigns that pay on YouTube or Instagram, where AutoShorts can post for you"
+            title="Only campaigns that pay on YouTube or Instagram, where Hookline can post for you"
           >
             Auto-postable
           </button>
@@ -401,7 +398,7 @@ export default function Campaigns({ apiBase, notify, activeId, onUse }: Campaign
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search: GTA 6, a streamer, a brand…"
+              aria-label="Search campaigns" placeholder="Search: GTA 6, a streamer, a brand…"
               className={`${input} pl-9`}
             />
           </div>
@@ -416,12 +413,12 @@ export default function Campaigns({ apiBase, notify, activeId, onUse }: Campaign
       </div>
 
       {addOpen && (
-        <section className="rounded-xl border border-blue-500/35 bg-slate-900 p-6 space-y-4">
+        <section className="rounded-xl border border-[var(--sign)] bg-slate-900 p-6 space-y-4">
           <div className="space-y-1">
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <Link2 className="w-4 h-4 text-blue-400" /> Add a campaign from any site
+            <h3 className="text-base sign-type text-white flex items-center gap-2">
+              <Link2 className="w-4 h-4 text-slate-300" /> Add a campaign from any site
             </h3>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-xs text-slate-400">
               Paste the campaign&apos;s link (ClipAffiliates, Elev8or, a Discord post…) and/or its rules. Length, hashtags, @tags, watermark and caption rules are read from the text; you can fix them afterwards.
             </p>
           </div>
@@ -458,12 +455,14 @@ export default function Campaigns({ apiBase, notify, activeId, onUse }: Campaign
         </div>
       ) : list.length === 0 ? (
         <div className="rounded-xl border border-slate-800 bg-slate-900 p-8 text-center space-y-2">
-          <Megaphone className="w-8 h-8 text-blue-400 mx-auto" />
-          <p className="text-sm font-semibold text-white">{tab === 'mine' ? 'No saved campaigns yet' : 'No campaigns match'}</p>
+          <Megaphone className="w-8 h-8 text-slate-300 mx-auto" />
+          <p className="text-sm font-semibold text-white">{tab === 'mine' ? 'No saved campaigns yet' : browse?.campaigns.length ? 'No campaigns match' : 'No campaigns could be loaded'}</p>
           <p className="text-xs text-slate-400">
             {tab === 'mine'
               ? 'Save a campaign from Find campaigns, or add one with Add from link.'
-              : 'Try another search or platform, or press Refresh.'}
+              : browse?.campaigns.length
+                ? 'Try another search or platform.'
+                : 'The cards above say why. Check your internet connection and press Refresh, or add a campaign from its link.'}
           </p>
         </div>
       ) : (
@@ -504,10 +503,10 @@ function PlatformTags({ platforms }: { platforms: string[] }) {
       {platforms.map((p) => (
         <span
           key={p}
-          className={`px-2 py-0.5 rounded-xl text-[10px] font-bold ${
+          className={`px-2 py-0.5 rounded-xl text-xs font-bold ${
             POSTABLE.includes(p) ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'
           }`}
-          title={POSTABLE.includes(p) ? 'AutoShorts can post here for you' : 'Post here by hand'}
+          title={POSTABLE.includes(p) ? 'Hookline can post here for you' : 'Post here by hand'}
         >
           {PLATFORM_LABEL[p] || p}
         </span>
@@ -538,15 +537,15 @@ function CampaignCard({
   const summary = rulesSummary(c.rules);
   return (
     <article
-      className={`lift flex flex-col rounded-xl border bg-slate-900 overflow-hidden transition-colors ${active ? 'border-amber-400/70 ring-1 ring-amber-400/40' : 'border-slate-800 hover:border-blue-500/40'}`}
+      className={`lift flex flex-col rounded-xl border bg-slate-900 overflow-hidden transition-colors ${active ? 'border-amber-400/70 ring-1 ring-amber-400/40' : 'border-slate-800 hover:border-[var(--sign)]'}`}
     >
       <button type="button" onClick={onOpen} className="text-left cursor-pointer">
         {c.thumbnail ? (
           // eslint-disable-next-line @next/next/no-img-element -- campaign art from the marketplace CDN
           <img src={c.thumbnail} alt="" loading="lazy" className="w-full aspect-[16/7] object-cover bg-slate-950" />
         ) : (
-          <div className="w-full aspect-[16/7] bg-blue-500/10 flex items-center justify-center">
-            <Megaphone className="w-8 h-8 text-blue-300/60" />
+          <div className="w-full aspect-[16/7] bg-[var(--sign)]/15 flex items-center justify-center">
+            <Megaphone className="w-8 h-8 text-slate-300" />
           </div>
         )}
       </button>
@@ -557,10 +556,10 @@ function CampaignCard({
             <img src={c.avatar} alt="" loading="lazy" className="w-9 h-9 rounded-xl object-cover bg-slate-950 shrink-0" />
           )}
           <div className="min-w-0 flex-1">
-            <button type="button" onClick={onOpen} className="block text-left text-sm font-bold text-white hover:text-blue-300 line-clamp-2 cursor-pointer">
+            <button type="button" onClick={onOpen} className="block text-left text-sm font-bold text-white hover:text-slate-300 line-clamp-2 cursor-pointer">
               {c.title}
             </button>
-            <p className="text-[11px] text-slate-400 truncate flex items-center gap-1">
+            <p className="text-xs text-slate-400 truncate flex items-center gap-1">
               {c.brand || c.source_name}
               {c.verified && <BadgeCheck className="w-3 h-3 text-cyan-400" />}
               <span className="text-slate-600">·</span> {c.source_name}
@@ -571,12 +570,12 @@ function CampaignCard({
         <div className="flex items-end justify-between gap-4">
           <div>
             <p className="text-2xl font-extrabold font-mono text-white">{c.rate_per_1k ? money(c.rate_per_1k, c.currency) : '—'}</p>
-            <p className="text-[11px] text-slate-400">per 1,000 views{c.max_payout ? ` · up to ${money(c.max_payout, c.currency)} a clip` : ''}</p>
+            <p className="text-xs text-slate-400">per 1,000 views{c.max_payout ? ` · up to ${money(c.max_payout, c.currency)} a clip` : ''}</p>
           </div>
           {left !== null && left !== undefined && (
             <div className="text-right">
               <p className="text-sm font-bold font-mono text-emerald-300">{money(left, c.currency)}</p>
-              <p className="text-[11px] text-slate-400">budget left</p>
+              <p className="text-xs text-slate-400">budget left</p>
             </div>
           )}
         </div>
@@ -587,14 +586,14 @@ function CampaignCard({
         )}
 
         <PlatformTags platforms={c.platforms} />
-        {summary.length > 0 && <p className="text-[11px] text-cyan-300 line-clamp-2">{summary.join(' · ')}</p>}
+        {summary.length > 0 && <p className="text-xs text-cyan-300 line-clamp-2">{summary.join(' · ')}</p>}
         {c.status === 'soon' && (
-          <p className="text-[11px] text-cyan-300">
+          <p className="text-xs text-cyan-300">
             Starts {c.launched_at ? new Date(c.launched_at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'soon'}: clips count from then
           </p>
         )}
         {c.requires_application && (
-          <p className="text-[11px] text-amber-300 flex items-center gap-1">
+          <p className="text-xs text-amber-300 flex items-center gap-1">
             <Lock className="w-3 h-3" /> Apply on {c.source_name} first
           </p>
         )}
@@ -620,7 +619,7 @@ function CampaignCard({
             title={isSaved ? 'Remove from My campaigns' : 'Save to My campaigns'}
             className="p-2.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer disabled:opacity-40"
           >
-            {isSaved ? <BookmarkCheck className="w-4 h-4 text-blue-300" /> : <Bookmark className="w-4 h-4" />}
+            {isSaved ? <BookmarkCheck className="w-4 h-4 text-slate-300" /> : <Bookmark className="w-4 h-4" />}
           </button>
         </div>
       </div>
@@ -682,7 +681,7 @@ function CampaignDetail({
         setC(x);
         setDraft(draftOf(x));
       })
-      .catch((e) => !gone && setErr(e instanceof Error ? e.message : String(e)));
+      .catch((e) => !gone && setErr(errorText(e)));
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
     return () => {
@@ -719,7 +718,7 @@ function CampaignDetail({
       notify('success', reset ? 'Rules reset to what the campaign says' : 'Rules saved', 'New clips for this campaign follow them.');
       return { ...c, ...x };
     } catch (e) {
-      notify('error', 'Could not save the rules', e instanceof Error ? e.message : String(e));
+      notify('error', 'Could not save the rules', errorText(e));
       return null;
     } finally {
       setSaving(false);
@@ -736,7 +735,7 @@ function CampaignDetail({
 
   const field = (label: string, el: React.ReactNode, hint?: string) => (
     <label className="block space-y-1.5" title={hint}>
-      <span className="text-[11px] font-semibold text-slate-300">{label}</span>
+      <span className="text-xs font-semibold text-slate-300">{label}</span>
       {el}
     </label>
   );
@@ -752,8 +751,8 @@ function CampaignDetail({
       >
         <header className="flex items-start gap-4 p-6 border-b border-slate-800">
           <div className="min-w-0 flex-1 space-y-1">
-            <p className="text-[11px] text-slate-400">{c ? `${c.brand || ''}${c.brand ? ' · ' : ''}${c.source_name}` : 'Loading…'}</p>
-            <h3 className="text-lg font-extrabold text-white">{c?.title || ' '}</h3>
+            <p className="text-xs text-slate-400">{c ? `${c.brand || ''}${c.brand ? ' · ' : ''}${c.source_name}` : 'Loading…'}</p>
+            <h3 className="text-lg sign-type text-white">{c?.title || ' '}</h3>
             {c && (
               <p className="text-xs text-slate-300">
                 <span className="font-mono font-bold text-white">{c.rate_per_1k ? money(c.rate_per_1k, c.currency) : '—'}</span> per 1,000 views
@@ -783,7 +782,7 @@ function CampaignDetail({
             {noPost && (
               <p className="flex items-start gap-2 text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl p-4">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                This campaign pays on {c.platforms.map((p) => PLATFORM_LABEL[p] || p).join(', ')} only. AutoShorts makes the clips; upload them there yourself.
+                This campaign pays on {c.platforms.map((p) => PLATFORM_LABEL[p] || p).join(', ')} only. Hookline makes the clips; upload them there yourself.
               </p>
             )}
             {c.import_note && <p className="text-xs text-amber-200">{c.import_note}</p>}
@@ -799,11 +798,11 @@ function CampaignDetail({
 
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
-                <p className="text-[11px] text-slate-400">Pays on</p>
+                <p className="text-xs text-slate-400">Pays on</p>
                 <PlatformTags platforms={c.platforms} />
               </div>
               <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
-                <p className="text-[11px] text-slate-400">Per clip</p>
+                <p className="text-xs text-slate-400">Per clip</p>
                 <p className="text-xs font-mono text-white">
                   {c.rules.min_payout ? `from ${money(c.rules.min_payout, c.currency)}` : ''}
                   {c.rules.min_payout && (c.max_payout || c.rules.max_payout) ? ' · ' : ''}
@@ -811,7 +810,7 @@ function CampaignDetail({
                 </p>
               </div>
               <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
-                <p className="text-[11px] text-slate-400">Before it pays</p>
+                <p className="text-xs text-slate-400">Before it pays</p>
                 <p className="text-xs text-white">
                   {c.rules.min_views ? <span className="font-mono">{c.rules.min_views.toLocaleString()} views</span> : 'Any views'}
                   {c.requires_application ? ' · apply first' : ''}
@@ -823,7 +822,7 @@ function CampaignDetail({
             <section className="space-y-4">
               <div className="flex items-center justify-between gap-4">
                 <h4 className="text-xs font-bold text-slate-200">Rules your clips follow</h4>
-                <button type="button" disabled={saving} onClick={() => void saveRules(true)} className="text-[11px] text-slate-400 hover:text-white cursor-pointer" title="Forget your changes and use what the campaign says">
+                <button type="button" disabled={saving} onClick={() => void saveRules(true)} className="text-xs text-slate-400 hover:text-white cursor-pointer" title="Forget your changes and use what the campaign says">
                   Reset
                 </button>
               </div>
@@ -859,11 +858,11 @@ function CampaignDetail({
               </div>
               <div className="flex flex-wrap gap-6 text-xs text-slate-200">
                 <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={draft.subtitles_required} onChange={(e) => setDraft({ ...draft, subtitles_required: e.target.checked })} className="accent-violet-500" />
+                  <input type="checkbox" checked={draft.subtitles_required} onChange={(e) => setDraft({ ...draft, subtitles_required: e.target.checked })} className="accent-[var(--sign)]" />
                   Captions required (always burned in)
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={draft.no_watermark} onChange={(e) => setDraft({ ...draft, no_watermark: e.target.checked })} className="accent-violet-500" />
+                  <input type="checkbox" checked={draft.no_watermark} onChange={(e) => setDraft({ ...draft, no_watermark: e.target.checked })} className="accent-[var(--sign)]" />
                   No watermark (your logo is left off)
                 </label>
               </div>
@@ -886,7 +885,7 @@ function CampaignDetail({
                     <li key={n}>{n}</li>
                   ))}
                 </ul>
-                <p className="text-[11px] text-slate-500">These can&apos;t be checked automatically; keep them in mind when you pick clips.</p>
+                <p className="text-xs text-slate-500">These can&apos;t be checked automatically; keep them in mind when you pick clips.</p>
               </section>
             )}
 
@@ -897,10 +896,10 @@ function CampaignDetail({
                   {c.streams!.map((st) => (
                     <li key={st.url} className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-800 bg-slate-950/40 p-3 text-xs">
                       <div className="min-w-0 flex-1">
-                        <a href={st.url} target="_blank" rel="noreferrer" className="block font-semibold text-slate-100 hover:text-violet-300 truncate">
+                        <a href={st.url} target="_blank" rel="noreferrer" className="block font-semibold text-slate-100 hover:text-slate-300 truncate">
                           {st.name}
                         </a>
-                        <p className="text-[11px] text-slate-400">
+                        <p className="text-xs text-slate-400">
                           <span className="font-mono">{st.moments.length}</span> moments
                           {st.moments.length > 0 && <span className="font-mono"> · {clock(st.moments[0].t)}–{clock(st.moments[st.moments.length - 1].end || st.moments[st.moments.length - 1].t)}</span>}
                         </p>
@@ -925,7 +924,7 @@ function CampaignDetail({
                 <ul className="space-y-2">
                   {c.rules.source_links!.map((u) => (
                     <li key={u} className="flex items-center gap-3 text-xs">
-                      <a href={u} target="_blank" rel="noreferrer" className="font-mono text-[11px] text-violet-300 hover:underline truncate flex-1">
+                      <a href={u} target="_blank" rel="noreferrer" className="font-mono text-xs text-slate-300 hover:underline truncate flex-1">
                         {u}
                       </a>
                       {/(youtube\.com|youtu\.be|twitch\.tv|kick\.com)/i.test(u) && (
@@ -969,7 +968,7 @@ function CampaignDetail({
                       onChanged();
                       onClose();
                     } catch (e) {
-                      notify('error', 'Could not remove it', e instanceof Error ? e.message : String(e));
+                      notify('error', 'Could not remove it', errorText(e));
                     }
                   }}
                   className="ml-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs text-slate-400 hover:text-rose-300 hover:bg-rose-500/10 cursor-pointer"

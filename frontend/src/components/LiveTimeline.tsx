@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2, Loader2, Radio, Scissors, SkipForward, XCircle } from 'lucide-react';
 import { SUBTITLE_FONTS, SUBTITLE_REGISTRY, TEMPLATE_REGISTRY } from '@/lib/registries';
 import { fmtTime } from './TrimBar';
+import { NO_REASON, errorText, requestJson } from '@/lib/errors';
 
 interface Mark {
   id: string;
@@ -73,9 +74,7 @@ export default function LiveTimeline({ apiBase, jobId, live, onClipMade, notify 
 
   const load = useCallback(async () => {
     try {
-      const r = await fetch(`${base}/timeline`);
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+      const d = await requestJson(`${base}/timeline`);
       setData(d);
       setError(null);
       for (const m of d.manual as ManualReq[]) {
@@ -91,12 +90,12 @@ export default function LiveTimeline({ apiBase, jobId, live, onClipMade, notify 
           onClipMade?.(m.clip_id);
         } else if (m.status === 'failed') {
           announced.current.add(m.id);
-          notify?.('error', 'Could not make your clip', m.error || 'See the backend log for details.');
+          notify?.('error', 'Could not make your clip', m.error || NO_REASON);
         }
       }
       loadedOnce.current = true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     }
   }, [base, notify, onClipMade]);
 
@@ -220,17 +219,15 @@ export default function LiveTimeline({ apiBase, jobId, live, onClipMade, notify 
     if (!sel || sending) return;
     setSending(true);
     try {
-      const r = await fetch(`${base}/clip`, {
+      await requestJson(`${base}/clip`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ start: sel[0], end: sel[1], template, subtitle_style: style }),
       });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
       notify?.('info', 'Making your clip', `${fmtTime(sel[0], false)} to ${fmtTime(sel[1], false)}. It shows up with the other clips when ready.`);
       await load();
     } catch (e) {
-      notify?.('error', 'Could not start the clip', e instanceof Error ? e.message : String(e));
+      notify?.('error', 'Could not start the clip', errorText(e));
     } finally {
       setSending(false);
     }
@@ -255,7 +252,7 @@ export default function LiveTimeline({ apiBase, jobId, live, onClipMade, notify 
       .map((m) => ({ id: m.id, start: m.start, end: m.end, title: m.stage, source: 'pending', kind: m.status === 'failed' ? 'failed' : 'pending' })),
   ];
   const markClass: Record<string, string> = {
-    ai: 'bg-blue-500/80 border-blue-300',
+    ai: 'bg-[var(--sign)]/80 border-[var(--sign)]',
     manual: 'bg-orange-500/80 border-orange-300',
     pending: 'bg-amber-400/60 border-amber-300 animate-pulse',
     failed: 'bg-rose-500/60 border-rose-300',
@@ -265,27 +262,27 @@ export default function LiveTimeline({ apiBase, jobId, live, onClipMade, notify 
     <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-            <Scissors className="w-4 h-4 text-blue-400" /> Stream timeline
+          <h3 className="text-base sign-type text-slate-100 flex items-center gap-2">
+            <Scissors className="w-4 h-4 text-slate-300" /> Stream timeline
             {data.live && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-300 bg-rose-500/15 px-2 py-0.5 rounded-xl">
+              <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-300 bg-rose-500/15 px-2 py-0.5 rounded-xl">
                 <Radio className="w-3 h-3" /> LIVE
               </span>
             )}
           </h3>
-          <p className="text-[11px] text-slate-400">
-            Drag over any part to clip it yourself. <span className="text-blue-300">Blue</span> = clips the AI made,{' '}
-            <span className="text-orange-400">coral</span> = yours.
+          <p className="text-xs text-slate-400">
+            Drag over any part to clip it yourself. <span className="text-slate-300">Blue</span> = clips the AI made,{' '}
+            <span className="text-orange-400">yellow</span> = yours.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-[11px] font-mono text-slate-400">{fmtTime(dur, false)} recorded</span>
+          <span className="text-xs font-mono text-slate-400">{fmtTime(dur, false)} recorded</span>
           {data.live && (
             <>
-              <button type="button" onClick={() => lastPart(30)} className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-slate-200 cursor-pointer inline-flex items-center gap-1">
+              <button type="button" onClick={() => lastPart(30)} className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 cursor-pointer inline-flex items-center gap-1">
                 <SkipForward className="w-3 h-3" /> Last 30 s
               </button>
-              <button type="button" onClick={() => lastPart(60)} className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-slate-200 cursor-pointer">
+              <button type="button" onClick={() => lastPart(60)} className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 cursor-pointer">
                 Last 60 s
               </button>
             </>
@@ -323,13 +320,13 @@ export default function LiveTimeline({ apiBase, jobId, live, onClipMade, notify 
         ))}
         {sel && (
           <div
-            className="absolute inset-y-0 bg-blue-500/25 border-x-2 border-blue-400 pointer-events-none"
+            className="absolute inset-y-0 bg-[var(--sign)]/15 border-x-2 border-[var(--sign)] pointer-events-none"
             style={{ left: pct(sel[0], all), width: `max(3px, calc(${pct(sel[1], all)} - ${pct(sel[0], all)}))` }}
           />
         )}
         {data.live && <div className="absolute inset-y-0 right-0 w-1 bg-rose-500 animate-pulse pointer-events-none" />}
       </div>
-      <div className="flex justify-between text-[10px] font-mono text-neutral-500 -mt-2">
+      <div className="flex justify-between text-xs font-mono text-neutral-500 -mt-2">
         <span>0:00</span>
         <span>{fmtTime(dur / 2, false)}</span>
         <span>{fmtTime(dur, false)}</span>
@@ -342,6 +339,7 @@ export default function LiveTimeline({ apiBase, jobId, live, onClipMade, notify 
               <video
                 key={previewKey}
                 ref={videoRef}
+                onError={() => notify?.('error', 'The preview could not be played', 'This part may not be saved yet. Wait a few seconds or pick another part. If it stays like this, check that the backend is on.')}
                 src={`${base}/preview?start=${view[0].toFixed(1)}&end=${view[1].toFixed(1)}`}
                 controls
                 playsInline
@@ -370,7 +368,7 @@ export default function LiveTimeline({ apiBase, jobId, live, onClipMade, notify 
               <div className="absolute inset-y-0 right-0 bg-neutral-950/75 pointer-events-none" style={{ left: pct(Math.min(view[1], sel[1]), view) }} />
               <div
                 onPointerDown={(e) => down(e, 'detail', 'move')}
-                className="absolute inset-y-0 border-y-2 border-blue-500 cursor-grab active:cursor-grabbing"
+                className="absolute inset-y-0 border-y-2 border-[var(--sign)] cursor-grab active:cursor-grabbing"
                 style={{ left: pct(sel[0], view), width: `calc(${pct(sel[1], view)} - ${pct(sel[0], view)})` }}
               />
               {(['start', 'end'] as const).map((k) => (
@@ -387,11 +385,11 @@ export default function LiveTimeline({ apiBase, jobId, live, onClipMade, notify 
                 </div>
               ))}
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-mono text-slate-300">
                 {fmtTime(sel[0])} → {fmtTime(sel[1])} · <span className="text-slate-100 font-bold">{(sel[1] - sel[0]).toFixed(1)} s</span>
               </span>
-              <button type="button" onClick={playSel} className="text-blue-400 hover:text-blue-300 font-semibold cursor-pointer">
+              <button type="button" onClick={playSel} className="text-slate-300 hover:text-slate-300 font-semibold cursor-pointer">
                 Play the selection
               </button>
             </div>
@@ -403,7 +401,7 @@ export default function LiveTimeline({ apiBase, jobId, live, onClipMade, notify 
               <select
                 value={template}
                 onChange={(e) => setTemplate(e.target.value)}
-                className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--sign)]"
               >
                 <option value="auto">Smart Auto (picks for this moment)</option>
                 <option value="reel">Reel format (facecam + gameplay, hook caption)</option>
@@ -422,8 +420,8 @@ export default function LiveTimeline({ apiBase, jobId, live, onClipMade, notify 
                     key={s.id}
                     type="button"
                     onClick={() => setStyle(s.id)}
-                    className={`px-2 py-1.5 rounded-xl border text-[11px] font-bold truncate cursor-pointer transition-colors ${
-                      style === s.id ? 'border-blue-500 bg-blue-500/15 text-slate-100' : 'border-slate-800 text-slate-300 hover:border-slate-600'
+                    className={`px-2 py-1.5 rounded-xl border text-xs font-bold truncate cursor-pointer transition-colors ${
+                      style === s.id ? 'border-[var(--sign)] bg-[var(--sign)]/15 text-slate-100' : 'border-slate-800 text-slate-300 hover:border-slate-600'
                     }`}
                     style={{ fontFamily: SUBTITLE_FONTS[s.id] }}
                   >
@@ -441,7 +439,7 @@ export default function LiveTimeline({ apiBase, jobId, live, onClipMade, notify 
               {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Scissors className="w-4 h-4" />}
               Clip this part ({(sel[1] - sel[0]).toFixed(0)} s)
             </button>
-            <p className="text-[11px] text-neutral-500">
+            <p className="text-xs text-neutral-500">
               The clip keeps {Math.round(data.pad_sec)} s extra on each side, so you can still stretch it later with Trim.
             </p>
           </div>
@@ -452,13 +450,13 @@ export default function LiveTimeline({ apiBase, jobId, live, onClipMade, notify 
         <div className="space-y-2">
           <h4 className="text-xs font-bold text-neutral-200">Your clips from the timeline</h4>
           {[...data.manual].reverse().map((m) => (
-            <div key={m.id} className="flex items-center gap-3 text-[11px] bg-neutral-950/50 border border-neutral-800 rounded-xl px-3 py-2">
+            <div key={m.id} className="flex items-center gap-3 text-xs bg-neutral-950/50 border border-neutral-800 rounded-xl px-3 py-2">
               {m.status === 'done' ? (
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
               ) : m.status === 'failed' ? (
                 <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
               ) : (
-                <Loader2 className="w-4 h-4 text-violet-400 animate-spin shrink-0" />
+                <Loader2 className="w-4 h-4 text-slate-300 animate-spin shrink-0" />
               )}
               <span className="font-mono text-neutral-300 shrink-0">
                 {fmtTime(m.start, false)}–{fmtTime(m.end, false)}

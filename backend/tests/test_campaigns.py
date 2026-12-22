@@ -116,6 +116,20 @@ check(src["contentrewards"]["count"] == 1 and src["vyro"]["count"] == 1 and src[
 n = len(calls)
 check(cp.browse()["cached"] and len(calls) == n, "second browse is cached")
 
+# --- Vyro paging: page 2 comes from the JSON list, and repeated campaigns are dropped ---
+VY_API = "https://vyro.com/api/campaigns?sort=newest&page="
+VYRO2 = {**VYRO, "id": "6b0c", "slug": "second"}
+PAGES["https://vyro.com/campaigns"] = flight_page('42:["$","$L4b",null,' + json.dumps(
+    {"initialPage": {"data": [VYRO], "meta": {"page": {"next": 2}}}}) + ']')
+PAGES[VY_API + "2"] = json.dumps({"data": [VYRO, VYRO2], "meta": {"page": {"next": 3}}})
+PAGES[VY_API + "3"] = json.dumps({"data": [VYRO, VYRO2], "meta": {"page": {"next": 4}}})
+calls.clear()
+check([c["id"] for c in cp._fetch_vyro()] == ["vyro:6b0b", "vyro:6b0c"], "Vyro pages joined, each campaign once")
+check(calls[-1] == VY_API + "3", "paging stops when a page brings nothing new")
+PAGES[VY_API + "2"] = "{broken"
+check([c["id"] for c in cp._fetch_vyro()] == ["vyro:6b0b"], "a failed later page keeps the first one")
+PAGES["https://vyro.com/campaigns"] = VY_PAGE
+
 # --- Details, saving, editing rules ---
 d = cp.details(f"contentrewards:{CR_ID}")
 check(d["payouts"][0]["min_payout"] == 20.0 and d["rules"]["min_payout"] == 20.0, "campaign page adds payouts")

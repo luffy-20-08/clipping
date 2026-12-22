@@ -20,9 +20,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from core.config import STORAGE_DIR
+from core.config import STORAGE_DIR, get_ig_daily_cap, get_ig_draft_mode_default, redact_secrets
 
-logger = logging.getLogger("autoshorts.post_queue")
+logger = logging.getLogger("hookline.post_queue")
 
 QUEUE_FILE = STORAGE_DIR / "post_queue.json"
 SLOT_GRACE_MIN = 30
@@ -35,6 +35,8 @@ DEFAULT_SCHEDULE = {
     "accounts": None,
     "youtube_privacy": "public",
     "queue_edits_by_default": True,
+    "draft_mode": get_ig_draft_mode_default(),
+    "daily_ig_cap": get_ig_daily_cap(),
 }
 _lock = threading.Lock()
 _posting = asyncio.Lock()
@@ -93,6 +95,8 @@ def set_schedule(changes: Dict[str, Any]) -> Dict[str, Any]:
             sch["youtube_privacy"] = changes["youtube_privacy"]
         if "queue_edits_by_default" in changes:
             sch["queue_edits_by_default"] = bool(changes["queue_edits_by_default"])
+        if "draft_mode" in changes:
+            sch["draft_mode"] = bool(changes["draft_mode"])
         _save(data)
     return sch
 
@@ -135,9 +139,55 @@ def _platforms_of(account_ids: List[str]) -> List[str]:
     return out
 
 
+def is_draft_mode_enabled(schedule: Optional[Dict[str, Any]] = None) -> bool:
+    """Draft-first enforcement for every platform: enabled whenever IG_DRAFT_MODE_DEFAULT=1 and schedule.draft_mode is True."""
+    default = get_ig_draft_mode_default()
+    if schedule is None:
+        with _lock:
+            schedule = _load()["schedule"]
+    return default and bool(schedule.get("draft_mode", default))
+
+
+def _has_approved_draft(item: Dict[str, Any]) -> bool:
+    aid = str(item.get("approved_draft_id") or "").strip()
+    if not aid:
+        return False
+    try:
+        from pipeline.reels_publisher import get_draft
+        draft = get_draft(aid)
+    except Exception:
+        return False
+    if not draft or draft.get("status") not in ("approved", "publishing"):
+        return False
+    if draft.get("clip_id") and item.get("clip_id") and draft["clip_id"] != item["clip_id"]:
+        return False
+    return True
+
+
+def _is_approved(item: Dict[str, Any]) -> bool:
+    """The user approved this post: on the queue item itself, or through its approved Reel draft."""
+    return bool(item.get("approved_at")) or _has_approved_draft(item)
+
+
+def approve_item(item_id: str) -> Optional[Dict[str, Any]]:
+    """The user's explicit OK for a draft post: it joins the waiting line for the next time slot."""
+    with _lock:
+        data = _load()
+        item = next((i for i in data["items"] if i["id"] == item_id and i["status"] == "draft"), None)
+        if not item:
+            return None
+        if "instagram" in (item.get("platforms") or []) and is_draft_mode_enabled(data["schedule"]) \
+                and not _has_approved_draft(item):
+            raise ValueError("Instagram posts are approved through their Reel draft. Approve that draft instead.")
+        item.update(status="queued", error=None, approved_at=datetime.now().isoformat(timespec="seconds"))
+        _save(data)
+        return dict(item)
+
+
 def enqueue(clip_id: str, platforms: Optional[List[str]] = None, title: Optional[str] = None,
             caption: Optional[str] = None, hashtags: Optional[List[str]] = None,
-            accounts: Optional[List[str]] = None) -> Dict[str, Any]:
+            accounts: Optional[List[str]] = None, draft: Optional[bool] = None,
+            approved_draft_id: Optional[str] = None) -> Dict[str, Any]:
     """Adds a clip (or updates it, if it is already waiting). Text defaults come from the clip."""
     from core.clip_library import find
     meta = find(clip_id)
@@ -152,17 +202,21 @@ def enqueue(clip_id: str, platforms: Optional[List[str]] = None, title: Optional
         camp_plats = [p for p in ((meta.get("campaign") or {}).get("platforms") or []) if p in ("youtube", "instagram")]
         if camp_plats and not accounts:
             plats = [p for p in plats if p in camp_plats] or camp_plats
-        targets = _resolve_targets(plats, accounts, {} if platforms else sch)
-        if not targets and not accounts and not platforms:
+        targets = _resolve_targets(plats, accounts, sch)
+        if not targets and not accounts:
             targets = _resolve_targets(plats, None, {})
         if targets:
             plats = _platforms_of(targets)
-        item = next((i for i in data["items"] if i["clip_id"] == clip_id and i["status"] in ("queued", "failed")), None)
+        # Same clip, same platform: update the waiting post. A YouTube post waiting for approval must not
+        # be overwritten when the clip's Reel draft is scheduled for Instagram.
+        wanted = set(plats or ["youtube"])
+        item = next((i for i in data["items"] if i["clip_id"] == clip_id and i["status"] in ("queued", "failed", "draft")
+                     and wanted & set(i.get("platforms") or ["youtube"])), None)
         if item is None:
             item = {"id": uuid.uuid4().hex[:10], "clip_id": clip_id, "added_at": datetime.now().isoformat(timespec="seconds"),
                     "results": {}}
             data["items"].append(item)
-        item.update({
+        updates: Dict[str, Any] = {
             "clip_title": meta.get("post_title") or meta.get("title") or clip_id,
             "platforms": plats or ["youtube"],
             "accounts": targets,
@@ -171,8 +225,15 @@ def enqueue(clip_id: str, platforms: Optional[List[str]] = None, title: Optional
             "title": title if title is not None else item.get("title") or text["title"],
             "caption": caption if caption is not None else item.get("caption") or text["caption"],
             "hashtags": hashtags if hashtags is not None else item.get("hashtags") or text["hashtags"],
-            "status": "queued", "error": None,
-        })
+            "error": None,
+            "approved_at": None,  # new content needs a new approval
+        }
+        if approved_draft_id is not None:
+            updates["approved_draft_id"] = approved_draft_id
+        item.update(updates)
+        if draft is None:
+            draft = is_draft_mode_enabled(sch) and not _has_approved_draft(item)
+        item["status"] = "draft" if draft else "queued"
         _save(data)
         return dict(item)
 
@@ -233,7 +294,7 @@ def drop_clips(clip_ids: set) -> int:
         data = _load()
         before = len(data["items"])
         data["items"] = [i for i in data["items"]
-                         if not (i["clip_id"] in clip_ids and i["status"] in ("queued", "failed", "partial"))]
+                         if not (i["clip_id"] in clip_ids and i["status"] in ("queued", "failed", "partial", "draft"))]
         _save(data)
         return before - len(data["items"])
 
@@ -264,7 +325,7 @@ def _post_item_sync(item: Dict[str, Any], privacy: str) -> Dict[str, Any]:
     from pipeline.social_post import PostError, post_instagram, post_youtube
     meta = find(item["clip_id"])
     if not meta or not Path(meta["file_path"]).exists():
-        _set_item(item["id"], status="failed", error="The clip was deleted from My Clips.")
+        _set_item(item["id"], status="failed", error="The clip was deleted from the library.")
         return {}
     mp4 = Path(meta["file_path"])
     tags = item.get("hashtags") or []
@@ -277,7 +338,7 @@ def _post_item_sync(item: Dict[str, Any], privacy: str) -> Dict[str, Any]:
     if not targets:
         _set_item(item["id"], status="failed",
                   error="No connected account for " + " / ".join(item.get("platforms") or ["this post"])
-                        + ". Connect one on the Posting page and press Retry.")
+                        + ". Connect one in Settings and press Retry.")
         return {}
     prior = item.get("results") or {}
 
@@ -285,6 +346,10 @@ def _post_item_sync(item: Dict[str, Any], privacy: str) -> Dict[str, Any]:
         plat = known[aid]
         return res_map.get(aid) or (res_map.get(plat) if aid == LEGACY_IDS.get(plat) else None) or {}
 
+    with _lock:
+        data_schedule = _load()["schedule"]
+    draft_mode = is_draft_mode_enabled(data_schedule)
+    approved_draft = _has_approved_draft(item)
     results: Dict[str, Any] = {}
     for aid in targets:
         plat = known[aid]
@@ -292,34 +357,76 @@ def _post_item_sync(item: Dict[str, Any], privacy: str) -> Dict[str, Any]:
             continue  # already out there (retry of a partly failed post)
         label = account_label(aid)
         try:
-            if plat == "youtube":
+            if plat == "youtube" and draft_mode and not _is_approved(item):
+                results[aid] = {"status": "draft", "platform": plat, "account": label,
+                                "note": "Waiting for your approval",
+                                "at": datetime.now().isoformat(timespec="seconds")}
+            elif plat == "youtube":
                 desc = f"{item.get('caption') or ''}\n\n{tag_line}".strip()
                 res = post_youtube(mp4, item.get("title") or meta.get("title") or mp4.stem, desc, tags, privacy,
                                    account_id=aid)
+                results[aid] = {"status": "posted", "platform": plat, "account": label, "url": res.get("url"),
+                                "post_id": res.get("post_id"), "note": res.get("note"),
+                                "at": datetime.now().isoformat(timespec="seconds")}
+                logger.info(f"Posted clip {item['clip_id']} to {plat} {label}: {res.get('url')}")
             else:
-                res = post_instagram(mp4, f"{item.get('caption') or item.get('title') or ''}\n\n{tag_line}".strip(),
-                                     account_id=aid)
-            results[aid] = {"status": "posted", "platform": plat, "account": label, "url": res.get("url"),
-                            "post_id": res.get("post_id"), "note": res.get("note"),
-                            "at": datetime.now().isoformat(timespec="seconds")}
-            logger.info(f"Posted clip {item['clip_id']} to {plat} {label}: {res.get('url')}")
+                if draft_mode and not approved_draft:
+                    from pipeline.reels_publisher import create_draft
+                    draft_obj = create_draft(clip_id=item["clip_id"], account_id=aid)
+                    results[aid] = {
+                        "status": "draft",
+                        "platform": "instagram",
+                        "account": label,
+                        "draft_id": draft_obj["id"],
+                        "note": "Draft created; awaiting approval",
+                        "at": datetime.now().isoformat(timespec="seconds"),
+                    }
+                    logger.info(f"Created Instagram draft {draft_obj['id']} for clip {item['clip_id']} ({label})")
+                elif approved_draft:
+                    # The approved draft is what gets published: its caption, the daily cap, Meta's own
+                    # limit and the publish log all live there. One approval covers one account.
+                    from pipeline.reels_publisher import approve_and_publish_draft, get_draft
+                    draft_id = str(item["approved_draft_id"])
+                    approved = get_draft(draft_id) or {}
+                    done = approve_and_publish_draft(draft_id, custom_caption=approved.get("approved_caption"),
+                                                     account_id=aid)
+                    approved_draft = False
+                    results[aid] = {"status": "posted", "platform": plat, "account": label,
+                                    "url": done.get("permalink"), "post_id": done.get("post_id"),
+                                    "draft_id": draft_id, "at": datetime.now().isoformat(timespec="seconds")}
+                    logger.info(f"Posted clip {item['clip_id']} to {plat} {label}: {done.get('permalink')}")
+                else:
+                    res = post_instagram(mp4, f"{item.get('caption') or item.get('title') or ''}\n\n{tag_line}".strip(),
+                                         account_id=aid)
+                    results[aid] = {"status": "posted", "platform": plat, "account": label, "url": res.get("url"),
+                                    "post_id": res.get("post_id"), "note": res.get("note"),
+                                    "at": datetime.now().isoformat(timespec="seconds")}
+                    logger.info(f"Posted clip {item['clip_id']} to {plat} {label}: {res.get('url')}")
         except PostError as e:
-            results[aid] = {"status": "failed", "platform": plat, "account": label, "error": str(e),
+            results[aid] = {"status": "failed", "platform": plat, "account": label, "error": redact_secrets(str(e)),
                             "at": datetime.now().isoformat(timespec="seconds")}
-            logger.warning(f"Posting clip {item['clip_id']} to {plat} {label} failed: {e}")
+            logger.warning(f"Posting clip {item['clip_id']} to {plat} {label} failed: {redact_secrets(str(e))}")
         except Exception as e:
             logger.exception(f"Posting clip {item['clip_id']} to {plat} {label} crashed")
             results[aid] = {"status": "failed", "platform": plat, "account": label,
-                            "error": f"Unexpected error: {str(e)[:200]}",
+                            "error": f"Unexpected error: {redact_secrets(str(e))[:200]}",
                             "at": datetime.now().isoformat(timespec="seconds")}
         _set_item(item["id"], results={aid: results[aid]})
     merged = {**prior, **results}
     ok = [a for a in targets if result_of(a, merged).get("status") == "posted"]
-    failed = [a for a in targets if a not in ok]
-    status = "posted" if not failed else ("partial" if ok else "failed")
+    drafted = [a for a in targets if result_of(a, merged).get("status") == "draft"]
+    failed = [a for a in targets if a not in ok and a not in drafted]
+    if not failed and not drafted:
+        status = "posted"
+    elif drafted and not ok and not failed:
+        status = "draft"
+    elif ok or drafted:
+        status = "partial"
+    else:
+        status = "failed"
     err = "; ".join(f"{known[a]} {account_label(a)}: {merged[a].get('error')}" for a in failed if merged.get(a)) or None
     _set_item(item["id"], status=status, error=err, accounts=targets, platforms=_platforms_of(targets),
-              posted_at=datetime.now().isoformat(timespec="seconds"))
+              posted_at=datetime.now().isoformat(timespec="seconds") if ok else None)
     return merged
 
 

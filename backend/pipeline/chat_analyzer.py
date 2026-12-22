@@ -1,5 +1,5 @@
 """
-Chat Reaction Clipping Engine for AutoShorts Pipeline.
+Chat Reaction Clipping Engine for Hookline Pipeline.
 
 Parses Twitch & YouTube VOD chat logs (JSON or raw timestamped text) and detects
 emotional reaction/hype spikes (e.g. 'LMAO', 'LOL', 'W', 'OMEGALUL', 'Pog', 'KEKW').
@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple, Union
 
-logger = logging.getLogger("autoshorts.chat_analyzer")
+logger = logging.getLogger("hookline.chat_analyzer")
 
 # High-impact hype and reaction keywords (case-insensitive)
 HYPE_KEYWORDS = {

@@ -17,7 +17,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
-import OutputGallery from './OutputGallery';
+import ClipGallery from '@/components/agent/ClipGallery';
 import LiveTimeline from './LiveTimeline';
 import type { ClipOutput, LiveStats } from '@/types';
 
@@ -90,10 +90,10 @@ function PhaseBadge({ phase }: { phase: string }) {
     phase === 'failed'
       ? 'border-red-900/60 text-red-300 bg-red-950/40'
       : live
-      ? 'border-violet-500/60 text-green-300 bg-violet-600/15'
+      ? 'border-[var(--sign)] text-green-300 bg-[var(--sign)]/15'
       : 'border-neutral-700 text-neutral-300 bg-neutral-800/60';
   return (
-    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-semibold ${tone}`}>
+    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-semibold ${tone}`}>
       {live && <span className="w-2 h-2 rounded-xl bg-violet-600 animate-pulse" />}
       {busy && <Loader2 className="w-3 h-3 animate-spin" />}
       {phase === 'done' && <CheckCircle2 className="w-3 h-3" />}
@@ -130,12 +130,12 @@ function recordedSec(s: LiveSessionItem, now: number): number {
 function Stat({ icon: Icon, label, value, hint }: { icon: React.ElementType; label: string; value: string; hint?: string }) {
   return (
     <div className="bg-neutral-950/60 border border-neutral-800 rounded-xl p-4 space-y-1">
-      <span className="flex items-center gap-1.5 text-[11px] text-neutral-400 font-semibold">
+      <span className="flex items-center gap-1.5 text-xs text-neutral-400 font-semibold">
         <Icon className="w-3.5 h-3.5" />
         {label}
       </span>
       <p className="text-lg font-bold text-neutral-100 font-mono">{value}</p>
-      {hint && <p className="text-[11px] text-neutral-500">{hint}</p>}
+      {hint && <p className="text-xs text-neutral-500">{hint}</p>}
     </div>
   );
 }
@@ -147,26 +147,26 @@ function SessionCard({ s, now, onOpen }: { s: LiveSessionItem; now: number; onOp
     <button
       type="button"
       onClick={onOpen}
-      className="w-full text-left bg-neutral-900/60 border border-neutral-800 hover:border-violet-500/70 rounded-xl p-6 space-y-4 transition cursor-pointer"
+      className="w-full text-left bg-neutral-900/60 border border-neutral-800 hover:border-[var(--sign)] rounded-xl p-6 space-y-4 transition cursor-pointer"
     >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 space-y-1">
           <p className="text-sm font-semibold text-neutral-100 truncate">{s.title || st?.title || s.url}</p>
-          <p className="text-[11px] font-mono text-neutral-500 truncate">
+          <p className="text-xs font-mono text-neutral-500 truncate">
             {st?.platform ? `${st.platform} · ` : ''}
             {s.url}
           </p>
         </div>
         <PhaseBadge phase={phaseOf(s)} />
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-[11px] font-mono text-neutral-300">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-mono text-neutral-300">
         <span className="flex items-center gap-1.5">
           <Clock className="w-3.5 h-3.5 text-neutral-500" />
           {hms(recorded)}
         </span>
         <span className="flex items-center gap-1.5">
           <Film className="w-3.5 h-3.5 text-neutral-500" />
-          {Math.max(st?.clips_made ?? 0, s.clips.length)} clips
+          {((n) => `${n} ${n === 1 ? 'clip' : 'clips'}`)(Math.max(st?.clips_made ?? 0, s.clips.length))}
         </span>
         <span className="flex items-center gap-1.5">
           <Zap className="w-3.5 h-3.5 text-neutral-500" />
@@ -235,14 +235,14 @@ function SessionDetail({
           <div className="min-w-0 space-y-2">
             <div className="flex items-center gap-3 flex-wrap">
               <PhaseBadge phase={phase} />
-              {st?.platform && <span className="text-[11px] text-neutral-400 font-semibold">{st.platform}</span>}
+              {st?.platform && <span className="text-xs text-neutral-400 font-semibold">{st.platform}</span>}
             </div>
-            <h2 className="text-lg font-bold text-neutral-100 break-words">{s.title || st?.title || 'Live stream'}</h2>
+            <h2 className="text-lg sign-type text-neutral-100 break-words">{s.title || st?.title || 'Live stream'}</h2>
             <a
               href={s.url}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 text-[11px] font-mono text-neutral-400 hover:text-green-300 break-all"
+              className="inline-flex items-center gap-1.5 text-xs font-mono text-neutral-400 hover:text-green-300 break-all"
             >
               {s.url}
               <ExternalLink className="w-3 h-3 shrink-0" />
@@ -262,7 +262,7 @@ function SessionDetail({
         </div>
 
         <div className="bg-neutral-950/60 border border-neutral-800 rounded-xl p-4 space-y-1">
-          <span className="flex items-center gap-1.5 text-[11px] text-neutral-400 font-semibold">
+          <span className="flex items-center gap-1.5 text-xs text-neutral-400 font-semibold">
             <Activity className="w-3.5 h-3.5" />
             Right now
           </span>
@@ -270,7 +270,7 @@ function SessionDetail({
         </div>
 
         <div className="space-y-2">
-          <div className="flex items-center justify-between text-[11px]">
+          <div className="flex items-center justify-between text-xs">
             <span className="text-neutral-400 font-semibold">Spikes turned into clips</span>
             <span className="font-mono text-neutral-300">
               {made + failed} / {spikes}
@@ -286,7 +286,7 @@ function SessionDetail({
             />
           </div>
           {spikes === 0 && (
-            <p className="text-[11px] text-neutral-500">
+            <p className="text-xs text-neutral-500">
               No chat spike yet. A clip is made as soon as chat goes wild or spams the same message.
             </p>
           )}
@@ -326,9 +326,9 @@ function SessionDetail({
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         <div className="xl:col-span-2 space-y-4">
-          <h3 className="text-sm font-bold text-neutral-100">Clips from this stream ({clips.length})</h3>
+          <h3 className="text-base sign-type text-neutral-100">Clips from this stream ({clips.length})</h3>
           {clips.length > 0 ? (
-            <OutputGallery clips={clips} onDeleteClip={onDeleteClip} onEditClip={onEditClip} />
+            <ClipGallery clips={clips} onDeleteClip={onDeleteClip} onEditClip={onEditClip} />
           ) : (
             <div className="bg-neutral-900/60 border border-neutral-800 rounded-xl p-6 text-xs text-neutral-400">
               No clips yet. Each one shows up here as soon as it renders.
@@ -336,12 +336,12 @@ function SessionDetail({
           )}
         </div>
         <div className="space-y-4">
-          <h3 className="text-sm font-bold text-neutral-100">Activity</h3>
+          <h3 className="text-base sign-type text-neutral-100">Activity</h3>
           <div className="bg-neutral-900/60 border border-neutral-800 rounded-xl p-6 space-y-4 max-h-[560px] overflow-y-auto">
             {events.length === 0 && <p className="text-xs text-neutral-500">Nothing yet.</p>}
             {events.map((e, i) => (
               <div key={`${e.at}-${i}`} className="flex gap-3">
-                <span className="text-[11px] font-mono text-neutral-500 shrink-0 w-16">{clock(e.at)}</span>
+                <span className="text-xs font-mono text-neutral-500 shrink-0 w-16">{clock(e.at)}</span>
                 <span
                   className={`text-xs ${
                     e.kind === 'error' ? 'text-red-300' : e.kind === 'clip' ? 'text-green-300' : 'text-neutral-300'
@@ -408,7 +408,7 @@ export default function LiveStreams({
     <div className="space-y-8">
       <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <h2 className="text-2xl font-extrabold text-white">Live Streams</h2>
+          <h2 className="text-2xl sign-type text-white">Live streams</h2>
           <p className="text-xs md:text-sm text-slate-400">
             <span className="font-mono text-slate-200">{running.length}</span> recording now. Click a stream to see everything about it;
             finished sessions, with their full recordings, are under Completed sessions.
@@ -426,14 +426,14 @@ export default function LiveStreams({
 
       {sessions.length === 0 && (
         <div className="bg-neutral-900/60 border border-neutral-800 rounded-xl p-6 text-xs text-neutral-400">
-          Nothing is recording right now. Paste a live YouTube, Twitch or Kick link on the Dashboard and press Create clips: it
+          Nothing is recording right now. Paste a live YouTube, Twitch or Kick link under New clips and press Make clips. It
           shows up here while it records.
         </div>
       )}
 
       {running.length > 0 && (
         <div className="space-y-4">
-          <h3 className="text-sm font-bold text-neutral-100">Running ({running.length})</h3>
+          <h3 className="text-base sign-type text-neutral-100">Running ({running.length})</h3>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {running.map((s) => (
               <SessionCard key={s.jobId} s={s} now={now} onOpen={() => onSelect(s.jobId)} />

@@ -1,5 +1,5 @@
 ﻿"""
-Video & Audio Downloader Module for AutoShorts.
+Video & Audio Downloader Module for Hookline.
 Implements Two-Stage Ingestion:
 Stage 1: Audio-Only Ingestion (format='bestaudio') for fast virality analysis without downloading video pixels.
 Stage 2: Targeted Video Ingestion (using yt-dlp download_ranges / --download-sections) to fetch only 30-60s viral segments.
@@ -25,7 +25,7 @@ import yt_dlp.version
 from core.config import UPLOADS_DIR, COOKIES_FROM_BROWSER, MAX_DOWNLOAD_QUALITY, COOKIES_FILE, LIVE_CAPTURE_SECONDS
 from core.hardware import check_ffmpeg
 
-logger = logging.getLogger("autoshorts.downloader")
+logger = logging.getLogger("hookline.downloader")
 
 
 def detect_js_runtimes() -> Optional[Dict[str, Dict]]:

@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw } from 'lucide-react';
+import { MEDIA_HELP } from '@/lib/errors';
+import { useAgent } from '@/components/agent/AgentContext';
 
 /** 1:02.4 style time for the trim handles. */
 export function fmtTime(sec: number, tenths = true): string {
@@ -92,6 +94,7 @@ export default function TrimBar({
   showPlayer = true,
   className = '',
 }: TrimBarProps) {
+  const { notify } = useAgent();
   const vref = useRef<HTMLVideoElement | null>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
   const drag = useRef<{ kind: 'start' | 'end' | 'move'; x0: number; v0: [number, number] } | null>(null);
@@ -192,6 +195,7 @@ export default function TrimBar({
         <div className="relative bg-black rounded-xl overflow-hidden mx-auto max-w-full" style={{ height: '32vh', aspectRatio: '16 / 9' }}>
           <video
             ref={vref}
+            onError={() => notify('error', 'This video could not be played', MEDIA_HELP)}
             src={src}
             crossOrigin="anonymous"
             playsInline
@@ -243,7 +247,7 @@ export default function TrimBar({
           {/* selection */}
           <div
             onPointerDown={(ev) => onPointerDown(ev, 'move')}
-            className="absolute inset-y-0 border-y-2 border-violet-500 cursor-grab active:cursor-grabbing"
+            className="absolute inset-y-0 border-y-2 border-[var(--sign)] cursor-grab active:cursor-grabbing"
             style={{ left: pct(s), width: `calc(${pct(e)} - ${pct(s)})` }}
           />
           {/* handles */}
@@ -272,7 +276,7 @@ export default function TrimBar({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="font-mono text-slate-300">
           {fmtTime(s)} → {fmtTime(e)} · <span className="text-white font-bold">{(e - s).toFixed(1)} s</span>
           {original && (
@@ -285,7 +289,7 @@ export default function TrimBar({
             <button
               type="button"
               onClick={() => original && onChange(original)}
-              className="inline-flex items-center gap-1 text-violet-400 hover:text-violet-300 font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1 text-slate-300 hover:text-slate-300 font-semibold cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" /> Reset
             </button>
