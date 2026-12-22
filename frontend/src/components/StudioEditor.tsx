@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useDialog } from '@/components/agent/ui';
 import { motion } from 'framer-motion';
 import {
   Bot,
@@ -159,7 +160,7 @@ interface StudioSnapshot {
 type Tool = 'agent' | 'clips' | 'texts' | 'style' | 'music' | 'sounds' | 'effects' | 'crop' | 'picture';
 
 const TOOLS: { id: Tool; label: string; icon: React.ElementType }[] = [
-  { id: 'agent', label: 'AI Agent', icon: Bot },
+  { id: 'agent', label: 'Agent', icon: Bot },
   { id: 'clips', label: 'Clips', icon: Film },
   { id: 'texts', label: 'Texts', icon: Type },
   { id: 'style', label: 'Style', icon: Layers },
@@ -182,6 +183,10 @@ const SFX_LABEL: Record<string, string> = {
   pop: 'Pop', click: 'Click', ding: 'Ding', sparkle: 'Sparkle', coin: 'Coin', level_up: 'Level up', glitch: 'Glitch',
   zap: 'Zap', record_scratch: 'Record scratch', shutter: 'Camera', heartbeat: 'Heartbeat', drum_roll: 'Drum roll',
   cymbal: 'Cymbal', airhorn: 'Airhorn', boing: 'Boing', error: 'Error', tick: 'Tick',
+  cash_register: 'Cash register', explosion: 'Explosion', punch: 'Punch', crowd_cheer: 'Crowd cheer', laugh_track: 'Laugh track',
+  sad_trombone: 'Sad trombone', siren: 'Siren', tire_screech: 'Tire screech', car_crash: 'Car crash', glass_break: 'Glass break',
+  gunshot: 'Gunshot', crickets: 'Crickets', applause: 'Applause', gasp: 'Gasp', car_horn: 'Car horn', engine_rev: 'Engine rev',
+  slap: 'Slap', notification: 'Notification', typing: 'Typing', thunder: 'Thunder', alarm: 'Alarm', door_slam: 'Door slam',
 };
 
 const TEXT_PRESETS: { label: string; patch: Partial<TextLayer> }[] = [
@@ -223,12 +228,12 @@ function Toggle({ on, onClick, label, hint }: { on: boolean; onClick: () => void
       type="button"
       onClick={onClick}
       className={`w-full flex items-center justify-between gap-3 p-3 rounded-xl border text-left transition-colors cursor-pointer ${
-        on ? 'border-violet-500/60 bg-violet-500/10' : 'border-slate-800 bg-slate-950/40 hover:border-slate-700'
+        on ? 'border-[var(--sign)] bg-[var(--sign)]/15' : 'border-slate-800 bg-slate-950/40 hover:border-slate-700'
       }`}
     >
       <span>
         <span className="block text-xs font-bold text-white">{label}</span>
-        {hint && <span className="block text-[11px] text-slate-400">{hint}</span>}
+        {hint && <span className="block text-xs text-slate-400">{hint}</span>}
       </span>
       <span className={`relative w-9 h-5 rounded-full transition-colors shrink-0 ${on ? 'bg-violet-600' : 'bg-slate-700'}`}>
         <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-slate-50 shadow transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
@@ -240,7 +245,7 @@ function Toggle({ on, onClick, label, hint }: { on: boolean; onClick: () => void
 function Num({ label, value, onChange, step = 0.1, min, max }: { label: string; value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number }) {
   return (
     <label className="block space-y-1">
-      <span className="text-[11px] text-slate-400">{label}</span>
+      <span className="text-xs text-slate-400">{label}</span>
       <input
         type="number"
         value={Number(value.toFixed(2))}
@@ -248,7 +253,7 @@ function Num({ label, value, onChange, step = 0.1, min, max }: { label: string; 
         min={min}
         max={max}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full bg-slate-950/60 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-mono text-slate-100 focus:outline-none focus:ring-2 focus:ring-violet-500"
+        className="w-full bg-slate-950/60 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-mono text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--sign)]"
       />
     </label>
   );
@@ -257,7 +262,7 @@ function Num({ label, value, onChange, step = 0.1, min, max }: { label: string; 
 function Slider({ label, value, onChange, min, max, step, fmt }: { label: string; value: number; onChange: (v: number) => void; min: number; max: number; step: number; fmt?: (v: number) => string }) {
   return (
     <div className="space-y-1.5">
-      <div className="flex justify-between items-center text-[11px]">
+      <div className="flex justify-between items-center text-xs">
         <span className="text-slate-400 font-medium">{label}</span>
         <span className="font-mono font-semibold text-slate-200 px-2 py-0.5 rounded-xl bg-slate-950/60 border border-slate-800">
           {fmt ? fmt(value) : value}
@@ -269,10 +274,10 @@ function Slider({ label, value, onChange, min, max, step, fmt }: { label: string
 }
 
 const inputCls =
-  'w-full bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500';
+  'w-full bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[var(--sign)]';
 const chipCls = (on: boolean) =>
   `relative px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
-    on ? 'border-violet-500 bg-violet-500/10 text-white' : 'border-slate-800 bg-slate-950/40 text-slate-300 hover:border-slate-600'
+    on ? 'border-[var(--sign)] bg-[var(--sign)]/15 text-white' : 'border-slate-800 bg-slate-950/40 text-slate-300 hover:border-slate-600'
   }`;
 
 // ------------------------------------------------------------------------------------------------
@@ -325,6 +330,8 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
   }>(null);
 
   // ---------------------------------------------------------------- load
+  const dialog = useDialog(true, () => undefined);
+
   useEffect(() => {
     let alive = true;
     fetch(`${apiBase}/api/library/${encodeURIComponent(clip.id)}/studio`)
@@ -829,7 +836,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
     setMusicVolume(prev.musicVolume);
     setHookCaptionOverride(prev.hookCaption);
     seek(prev.trim[0]);
-    notify('info', 'Reverted last AI Agent edit');
+    notify('info', 'Undid the agent’s last edit');
   };
 
   // ---------------------------------------------------------------- derived
@@ -856,6 +863,10 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
   // ---------------------------------------------------------------- UI
   return (
     <motion.div
+      ref={dialog}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Studio: ${clip.title}`}
       className="fixed inset-0 z-[85] bg-slate-950 flex flex-col"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
@@ -873,13 +884,13 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
           </span>
           <div className="min-w-0">
             <p className="text-sm font-bold text-white leading-tight">Studio</p>
-            <p className="text-[11px] text-slate-400 truncate">{data?.title || clip.postTitle || clip.title}</p>
+            <p className="text-xs text-slate-400 truncate">{data?.title || clip.postTitle || clip.title}</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
           {busy && (
-            <span className="hidden md:flex items-center gap-2 text-[11px] text-slate-300">
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" /> {stage}
+            <span className="hidden md:flex items-center gap-2 text-xs text-slate-300">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-300" /> {stage}
             </span>
           )}
           <button
@@ -907,7 +918,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
 
       {!data && !loadError && (
         <div className="flex-1 flex flex-col items-center justify-center gap-3 text-slate-400 text-xs">
-          <Loader2 className="w-8 h-8 animate-spin text-blue-400" />
+          <Loader2 className="w-8 h-8 animate-spin text-slate-300" />
           Opening the clip in the Studio (writing the captions for the extra footage the first time)...
         </div>
       )}
@@ -934,11 +945,11 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                   key={t.id}
                   type="button"
                   onClick={() => setTool(t.id)}
-                  className={`w-16 py-2 rounded-xl flex flex-col items-center gap-1 text-[10px] font-semibold transition-colors cursor-pointer ${
-                    tool === t.id ? 'bg-blue-500/15 border border-blue-500/35 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  className={`w-16 py-2 rounded-xl flex flex-col items-center gap-1 text-xs font-semibold transition-colors cursor-pointer ${
+                    tool === t.id ? 'bg-[var(--sign)]/15 border border-[var(--sign)] text-white' : 'text-slate-400 hover:text-white hover:bg-slate-800'
                   }`}
                 >
-                  <t.icon className={`w-5 h-5 ${tool === t.id ? 'text-blue-400' : ''}`} />
+                  <t.icon className={`w-5 h-5 ${tool === t.id ? 'text-slate-300' : ''}`} />
                   {t.label}
                 </button>
               ))}
@@ -950,13 +961,13 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                 <div className="space-y-4 flex flex-col">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="w-7 h-7 rounded-xl bg-violet-500/20 border border-violet-500/40 flex items-center justify-center text-violet-300">
+                      <span className="w-7 h-7 rounded-xl bg-[var(--sign)]/15 border border-[var(--sign)] flex items-center justify-center text-slate-300">
                         <Bot className="w-4 h-4" />
                       </span>
                       <div>
-                        <h3 className="text-sm font-bold text-white leading-tight">Reels Agent</h3>
-                        <p className="text-[10px] text-slate-400">
-                          Engine: {aiProvider === 'local' ? 'Auto (Ollama / Offline)' : aiProvider.toUpperCase()}
+                        <h3 className="text-base sign-type text-white leading-tight">Agent</h3>
+                        <p className="text-xs text-slate-400">
+                          {aiProvider === 'local' ? 'Runs on this computer' : `Uses ${aiProvider}`}
                         </p>
                       </div>
                     </div>
@@ -965,8 +976,8 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                         type="button"
                         onClick={undoAgentEdit}
                         disabled={agentBusy || busy}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 cursor-pointer disabled:opacity-40"
-                        title="Undo last AI Agent edit"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer disabled:opacity-40"
+                        title="Undo the agent's last edit"
                       >
                         <Undo2 className="w-3 h-3" /> Undo
                       </button>
@@ -977,14 +988,14 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                     type="button"
                     onClick={() => void runAgent('')}
                     disabled={agentBusy || busy}
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 text-white text-xs font-bold shadow-lg disabled:opacity-50 cursor-pointer transition"
+                    className="btn btn-main w-full"
                   >
                     {agentBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                    {agentBusy ? 'Editing Reel...' : 'Auto-Edit Reel'}
+                    {agentBusy ? 'Editing' : 'Edit it for me'}
                   </button>
 
                   <div className="space-y-1.5">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Quick Edits</p>
+                    <p className="text-xs font-bold text-slate-400">Quick edits</p>
                     <div className="grid grid-cols-2 gap-1.5">
                       {AGENT_PRESETS.map((p) => (
                         <button
@@ -992,7 +1003,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                           type="button"
                           disabled={agentBusy || busy}
                           onClick={() => void runAgent(p.prompt)}
-                          className={`${chipCls(false)} px-2.5 py-2 text-[11px] font-semibold disabled:opacity-40`}
+                          className={`${chipCls(false)} px-2.5 py-2 text-xs font-semibold disabled:opacity-40`}
                         >
                           {p.label}
                         </button>
@@ -1001,29 +1012,29 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                   </div>
 
                   {hookCaptionOverride && (
-                    <div className="p-2.5 rounded-xl bg-violet-500/10 border border-violet-500/30 text-[11px] text-violet-200">
-                      <span className="font-bold block text-[10px] uppercase text-violet-300">Reel Hook Caption</span>
+                    <div className="p-2.5 rounded-xl bg-[var(--sign)]/15 border border-[var(--sign)] text-xs text-violet-200">
+                      <span className="font-bold block text-xs uppercase text-slate-300">Reel Hook Caption</span>
                       {hookCaptionOverride}
                     </div>
                   )}
 
                   <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                     {agentHistory.length === 0 ? (
-                      <p className="text-[11px] text-slate-400 leading-relaxed bg-slate-950/50 border border-slate-800/80 rounded-xl p-3">
-                        Tell me how to edit this clip — e.g. <span className="text-slate-200">&ldquo;trim the dead air, add a riser and boom on the drop, add &apos;BRO WHAT 💀&apos; at the top, and switch to Beast Mode captions&rdquo;</span>. Changes preview live before you render.
+                      <p className="text-xs text-slate-400 leading-relaxed bg-slate-950/50 border border-slate-800/80 rounded-xl p-3">
+                        Tell me how to edit this clip, for example <span className="text-slate-200">&ldquo;trim the dead air, add a riser and boom on the drop, add &apos;BRO WHAT 💀&apos; at the top, and switch to Beast Mode captions&rdquo;</span>. You see the changes here before you render.
                       </p>
                     ) : (
                       agentHistory.map((m, idx) => (
                         <div
                           key={idx}
-                          className={`rounded-xl p-2.5 text-[11px] leading-relaxed ${
+                          className={`rounded-xl p-2.5 text-xs leading-relaxed ${
                             m.role === 'user'
-                              ? 'bg-blue-600/20 border border-blue-500/30 text-blue-100 ml-4'
+                              ? 'bg-[var(--sign)]/15 border border-[var(--sign)] text-blue-100 ml-4'
                               : 'bg-slate-950/70 border border-slate-800 text-slate-200 mr-2'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2 mb-0.5">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
                               {m.role === 'user' ? 'You' : 'Reels Agent'}
                             </span>
                             {m.provider && (
@@ -1034,7 +1045,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                           </div>
                           <p>{m.text}</p>
                           {m.summary && m.summary.length > 0 && (
-                            <ul className="mt-1.5 space-y-0.5 text-[10px] text-emerald-300 list-disc list-inside">
+                            <ul className="mt-1.5 space-y-0.5 text-xs text-emerald-300 list-disc list-inside">
                               {m.summary.map((s, si) => (
                                 <li key={si}>{s}</li>
                               ))}
@@ -1072,7 +1083,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                       className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-violet-600 text-white text-xs font-bold transition disabled:opacity-40 cursor-pointer"
                     >
                       {agentBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                      Apply Edit Plan
+                      Make these edits
                     </button>
                   </form>
                 </div>
@@ -1080,8 +1091,8 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
 
               {tool === 'clips' && (
                 <div className="space-y-4">
-                  <h3 className="text-sm font-bold text-white">Clip start and end</h3>
-                  <p className="text-[11px] text-slate-400">
+                  <h3 className="text-base sign-type text-white">Clip start and end</h3>
+                  <p className="text-xs text-slate-400">
                     Drag the handles on the Video track below.{' '}
                     {data.pad_before > 0.5 || srcDur - data.window[1] > 0.5
                       ? `The footage has about ${Math.round(Math.max(data.pad_before, srcDur - data.window[1]))} s extra around the clip, so you can also make it longer.`
@@ -1094,35 +1105,35 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                   <p className="text-xs font-mono text-slate-300">Length {clipLen.toFixed(1)} s (footage {srcDur.toFixed(1)} s)</p>
                   <div className="grid grid-cols-2 gap-2">
                     <button type="button" onClick={() => setTrim([clamp(time, 0, trim[1] - 1), trim[1]])} className={chipCls(false)}>
-                      <span className="text-[11px] font-bold">Start here</span>
+                      <span className="text-xs font-bold">Start here</span>
                     </button>
                     <button type="button" onClick={() => setTrim([trim[0], clamp(time, trim[0] + 1, srcDur)])} className={chipCls(false)}>
-                      <span className="text-[11px] font-bold">End here</span>
+                      <span className="text-xs font-bold">End here</span>
                     </button>
                   </div>
                   <button
                     type="button"
                     onClick={() => setTrim([data.window[0], data.window[1]])}
-                    className="inline-flex items-center gap-1.5 text-[11px] text-blue-400 hover:text-blue-300 font-semibold cursor-pointer"
+                    className="inline-flex items-center gap-1.5 text-xs text-slate-300 hover:text-slate-300 font-semibold cursor-pointer"
                   >
                     <RotateCcw className="w-3 h-3" /> Back to the clip as it was
                   </button>
-                  <p className="text-[11px] text-slate-500">Space plays and pauses. Texts, pictures and sounds keep their place in the clip when you trim.</p>
+                  <p className="text-xs text-slate-500">Space plays and pauses. Texts, pictures and sounds keep their place in the clip when you trim.</p>
                 </div>
               )}
 
               {tool === 'texts' && (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-white">Texts</h3>
-                    <button type="button" onClick={() => addText()} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold cursor-pointer">
+                    <h3 className="text-base sign-type text-white">Texts</h3>
+                    <button type="button" onClick={() => addText()} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold cursor-pointer">
                       <Plus className="w-3.5 h-3.5" /> Add text
                     </button>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     {TEXT_PRESETS.map((p) => (
                       <button key={p.label} type="button" onClick={() => addText(p.patch)} className={chipCls(false)}>
-                        <span className="text-[11px] font-bold">{p.label}</span>
+                        <span className="text-xs font-bold">{p.label}</span>
                       </button>
                     ))}
                   </div>
@@ -1130,7 +1141,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                     <div className="space-y-3 border-t border-slate-800 pt-4">
                       <textarea value={selText.text} onChange={(e) => updText(selText.id, { text: e.target.value })} rows={2} maxLength={200} className={`${inputCls} resize-none text-sm`} />
                       <label className="block space-y-1">
-                        <span className="text-[11px] text-slate-400">Font</span>
+                        <span className="text-xs text-slate-400">Font</span>
                         <select value={selText.font} onChange={(e) => updText(selText.id, { font: e.target.value })} className={inputCls}>
                           {data.fonts.map((f) => (
                             <option key={f.id} value={f.id}>
@@ -1142,7 +1153,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                       <Slider label="Size" value={selText.size} min={24} max={200} step={2} onChange={(v) => updText(selText.id, { size: v })} />
                       <Slider label="Outline" value={selText.outline} min={0} max={20} step={1} onChange={(v) => updText(selText.id, { outline: v })} />
                       <Slider label="Wrap width" value={selText.width} min={0.3} max={1} step={0.05} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(v) => updText(selText.id, { width: v })} />
-                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-300">
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300">
                         <label className="flex items-center gap-1.5">
                           <input type="color" value={selText.color.slice(0, 7)} onChange={(e) => updText(selText.id, { color: e.target.value })} className="w-7 h-7 rounded-xl bg-transparent cursor-pointer" />
                           Text
@@ -1152,7 +1163,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                           Outline
                         </label>
                         <label className="flex items-center gap-1.5">
-                          <input type="checkbox" checked={Boolean(selText.bg)} onChange={(e) => updText(selText.id, { bg: e.target.checked ? '#000000CC' : '' })} className="accent-blue-500" />
+                          <input type="checkbox" checked={Boolean(selText.bg)} onChange={(e) => updText(selText.id, { bg: e.target.checked ? '#000000CC' : '' })} className="accent-[var(--sign)]" />
                           Box
                         </label>
                         {selText.bg && (
@@ -1161,7 +1172,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                       </div>
                       <div className="grid grid-cols-3 gap-2">
                         {(['left', 'center', 'right'] as const).map((a) => (
-                          <button key={a} type="button" onClick={() => updText(selText.id, { align: a })} className={`${chipCls(selText.align === a)} text-center text-[11px] font-bold capitalize`}>
+                          <button key={a} type="button" onClick={() => updText(selText.id, { align: a })} className={`${chipCls(selText.align === a)} text-center text-xs font-bold capitalize`}>
                             {a}
                           </button>
                         ))}
@@ -1172,16 +1183,16 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                         <Num label="To (s)" value={selText.end} onChange={(v) => updText(selText.id, { end: clamp(v, selText.start + 0.2, clipLen) })} />
                       </div>
                       <div className="flex gap-2">
-                        <button type="button" onClick={() => addText({ ...selText, id: uid(), y: clamp(selText.y + 0.06, 0, 1) })} className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 cursor-pointer">
+                        <button type="button" onClick={() => addText({ ...selText, id: uid(), y: clamp(selText.y + 0.06, 0, 1) })} className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer">
                           <Copy className="w-3.5 h-3.5" /> Duplicate
                         </button>
-                        <button type="button" onClick={() => removeLayer(selText.id)} className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-rose-500/20 hover:text-rose-300 text-[11px] font-semibold text-slate-200 cursor-pointer">
+                        <button type="button" onClick={() => removeLayer(selText.id)} className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-rose-500/20 hover:text-rose-300 text-xs font-semibold text-slate-200 cursor-pointer">
                           <Trash2 className="w-3.5 h-3.5" /> Delete
                         </button>
                       </div>
                     </div>
                   ) : (
-                    <p className="text-[11px] text-slate-500">Add a text, then drag it on the video to place it and on the Texts track to time it.</p>
+                    <p className="text-xs text-slate-500">Add a text, then drag it on the video to place it and on the Texts track to time it.</p>
                   )}
                 </div>
               )}
@@ -1197,30 +1208,30 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                     />
                   )}
                   <div className="space-y-2">
-                    <h3 className="text-sm font-bold text-white">Layout</h3>
-                    {crop && <p className="text-[11px] text-amber-300">Your own crop is on (Crop), so the layout is not used.</p>}
+                    <h3 className="text-base sign-type text-white">Layout</h3>
+                    {crop && <p className="text-xs text-amber-300">Your own crop is on (Crop), so the layout is not used.</p>}
                     <div className="grid grid-cols-2 gap-2">
                       {TEMPLATE_REGISTRY.filter((t) => t.id !== 'auto').map((t) => (
                         <button key={t.id} type="button" onClick={() => setStyle((s) => ({ ...s, template: t.id, reel_format: false }))} className={`${chipCls(style.template === t.id && !style.reel_format)} space-y-1.5`}>
                           <div className="h-16 rounded-xl overflow-hidden pointer-events-none">{t.preview}</div>
-                          <span className="flex items-center justify-between gap-1 text-[11px] font-bold">
+                          <span className="flex items-center justify-between gap-1 text-xs font-bold">
                             <span className="truncate">{t.name}</span>
-                            {style.template === t.id && <Check className="w-3 h-3 text-violet-400 shrink-0" />}
+                            {style.template === t.id && <Check className="w-3 h-3 text-slate-300 shrink-0" />}
                           </span>
                         </button>
                       ))}
                     </div>
                   </div>
                   <div className="space-y-2">
-                    <h3 className="text-sm font-bold text-white">Caption style</h3>
+                    <h3 className="text-base sign-type text-white">Caption style</h3>
                     <div className="grid grid-cols-2 gap-2">
                       {SUBTITLE_REGISTRY.map((s) => (
-                        <button key={s.id} type="button" onClick={() => setStyle((st) => ({ ...st, subtitle_style: s.id, reel_format: false }))} className={`${chipCls(style.subtitle_style === s.id && !style.reel_format)} text-[11px] font-bold truncate`} style={{ fontFamily: SUBTITLE_FONTS[s.id] }}>
+                        <button key={s.id} type="button" onClick={() => setStyle((st) => ({ ...st, subtitle_style: s.id, reel_format: false }))} className={`${chipCls(style.subtitle_style === s.id && !style.reel_format)} text-xs font-bold truncate`} style={{ fontFamily: SUBTITLE_FONTS[s.id] }}>
                           {s.name}
                         </button>
                       ))}
                     </div>
-                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-300 pt-1">
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300 pt-1">
                       <label className="flex items-center gap-1.5">
                         <input type="color" value={String(style.text_color || '#FFFFFF')} onChange={(e) => setStyle((s) => ({ ...s, text_color: e.target.value }))} className="w-7 h-7 rounded-xl bg-transparent cursor-pointer" />
                         Text
@@ -1229,13 +1240,13 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                         <input type="color" value={String(style.highlight_color || '#FFE600')} onChange={(e) => setStyle((s) => ({ ...s, highlight_color: e.target.value }))} className="w-7 h-7 rounded-xl bg-transparent cursor-pointer" />
                         Spoken word
                       </label>
-                      <button type="button" onClick={() => setStyle((s) => ({ ...s, text_color: '', highlight_color: '' }))} className="text-violet-400 hover:text-violet-300 font-semibold cursor-pointer">
+                      <button type="button" onClick={() => setStyle((s) => ({ ...s, text_color: '', highlight_color: '' }))} className="text-slate-300 hover:text-slate-300 font-semibold cursor-pointer">
                         Style&apos;s own
                       </button>
                     </div>
                   </div>
                   <div className="space-y-2">
-                    <h3 className="text-sm font-bold text-white flex items-center justify-between">
+                    <h3 className="text-base sign-type text-white flex items-center justify-between">
                       Caption words
                       {wordsEdited && (
                         <button
@@ -1244,18 +1255,18 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                             setWords(data.auto_words);
                             setWordsEdited(false);
                           }}
-                          className="text-[11px] text-violet-400 hover:text-violet-300 font-semibold cursor-pointer"
+                          className="text-xs text-slate-300 hover:text-slate-300 font-semibold cursor-pointer"
                         >
                           Undo my edits
                         </button>
                       )}
                     </h3>
-                    <p className="text-[11px] text-slate-500">Fix a misheard word: edit the line. Click a line to jump there.</p>
+                    <p className="text-xs text-slate-500">Fix a misheard word: edit the line. Click a line to jump there.</p>
                     <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
                       {phraseList.map((p, i) =>
                         p.end < trim[0] || p.start > trim[1] ? null : (
-                          <div key={`${p.i0}-${p.start}`} className={`flex gap-2 items-center rounded-xl ${selPhrase === i ? 'ring-1 ring-violet-500' : ''}`}>
-                            <button type="button" onClick={() => { seek(p.start); setSelPhrase(i); }} className="text-[10px] font-mono text-slate-500 hover:text-violet-300 w-10 shrink-0 cursor-pointer">
+                          <div key={`${p.i0}-${p.start}`} className={`flex gap-2 items-center rounded-xl ${selPhrase === i ? 'ring-1 ring-[var(--sign)]' : ''}`}>
+                            <button type="button" onClick={() => { seek(p.start); setSelPhrase(i); }} className="text-xs font-mono text-slate-500 hover:text-slate-300 w-10 shrink-0 cursor-pointer">
                               {(p.start - trim[0]).toFixed(1)}
                             </button>
                             <input
@@ -1276,7 +1287,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
 
               {tool === 'music' && (
                 <div className="space-y-4">
-                  <h3 className="text-sm font-bold text-white">Background music</h3>
+                  <h3 className="text-base sign-type text-white">Background music</h3>
                   <Toggle on={Boolean(style.bg_music)} onClick={() => setStyle((s) => ({ ...s, bg_music: !s.bg_music }))} label="Music under the clip" hint="Quieter while someone talks" />
                   {Boolean(style.bg_music) && (
                     <>
@@ -1290,7 +1301,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                               setStyle((s) => ({ ...s, music_mood: m.id }));
                               if (m.id !== 'auto') hear(`${apiBase}/api/previews/music/${m.id}`, `m-${m.id}`);
                             }}
-                            className={`${chipCls(style.music_mood === m.id)} text-[11px] font-bold flex items-center justify-between gap-1`}
+                            className={`${chipCls(style.music_mood === m.id)} text-xs font-bold flex items-center justify-between gap-1`}
                           >
                             <span className="truncate">{m.label}</span>
                             {m.id !== 'auto' && (audioPlaying === `m-${m.id}` ? <Square className="w-2.5 h-2.5 shrink-0" /> : <Play className="w-2.5 h-2.5 opacity-60 shrink-0" />)}
@@ -1304,8 +1315,8 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
 
               {tool === 'sounds' && (
                 <div className="space-y-4">
-                  <h3 className="text-sm font-bold text-white">Sound effects</h3>
-                  <p className="text-[11px] text-slate-400">
+                  <h3 className="text-base sign-type text-white">Sound effects</h3>
+                  <p className="text-xs text-slate-400">
                     Click ▶ to hear one, + to drop it at the playhead ({tClip.toFixed(1)} s). Drag it on the Sounds track to move it.
                   </p>
                   <div className="grid grid-cols-2 gap-2">
@@ -1314,8 +1325,8 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                         <button type="button" onClick={() => hear(`${apiBase}/api/previews/sfx/${kind}`, `s-${kind}`)} className="p-1 text-slate-400 hover:text-white cursor-pointer" aria-label={`Hear ${kind}`}>
                           {audioPlaying === `s-${kind}` ? <Square className="w-3 h-3" /> : <Play className="w-3 h-3" />}
                         </button>
-                        <span className="flex-1 text-[11px] font-semibold text-slate-200 truncate">{SFX_LABEL[kind] || kind}</span>
-                        <button type="button" onClick={() => addSound(kind)} className="p-2 text-violet-400 hover:text-violet-300 cursor-pointer" aria-label={`Add ${kind}`}>
+                        <span className="flex-1 text-xs font-semibold text-slate-200 truncate">{SFX_LABEL[kind] || kind}</span>
+                        <button type="button" onClick={() => addSound(kind)} className="p-2 text-slate-300 hover:text-slate-300 cursor-pointer" aria-label={`Add ${kind}`}>
                           <Plus className="w-3.5 h-3.5" />
                         </button>
                       </div>
@@ -1326,18 +1337,18 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                       <p className="text-xs font-bold text-white">{SFX_LABEL[selSound.kind] || selSound.kind}</p>
                       <Num label="At (s)" value={selSound.at} onChange={(v) => updSound(selSound.id, { at: clamp(v, 0, clipLen - 0.1) })} />
                       <Slider label="Volume" value={selSound.volume} min={0.1} max={1.5} step={0.05} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(v) => updSound(selSound.id, { volume: v })} />
-                      <button type="button" onClick={() => removeLayer(selSound.id)} className="w-full inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-rose-500/20 hover:text-rose-300 text-[11px] font-semibold text-slate-200 cursor-pointer">
+                      <button type="button" onClick={() => removeLayer(selSound.id)} className="w-full inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-rose-500/20 hover:text-rose-300 text-xs font-semibold text-slate-200 cursor-pointer">
                         <Trash2 className="w-3.5 h-3.5" /> Remove sound
                       </button>
                     </div>
                   )}
-                  {sounds.length === 0 && <p className="text-[11px] text-slate-500">No sound effects yet: the clip gets only the ones you add here.</p>}
+                  {sounds.length === 0 && <p className="text-xs text-slate-500">No sound effects yet: the clip gets only the ones you add here.</p>}
                 </div>
               )}
 
               {tool === 'effects' && (
                 <div className="space-y-3">
-                  <h3 className="text-sm font-bold text-white">Effects</h3>
+                  <h3 className="text-base sign-type text-white">Effects</h3>
                   <Toggle on={Boolean(style.hook_teaser)} onClick={() => setStyle((s) => ({ ...s, hook_teaser: !s.hook_teaser }))} label="Open with the best moment" hint="A 1.2 s teaser of the loudest moment goes first" />
                   <Toggle on={Boolean(style.enable_progress_bar)} onClick={() => setStyle((s) => ({ ...s, enable_progress_bar: !s.enable_progress_bar }))} label="Progress bar" hint="A bar filling along the bottom" />
                   <Toggle on={Boolean(style.remove_silence)} onClick={() => setStyle((s) => ({ ...s, remove_silence: !s.remove_silence }))} label="Remove dead air" hint="Cuts pauses; texts and sounds may land a bit earlier" />
@@ -1345,19 +1356,19 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                   <button
                     type="button"
                     onClick={() => setStyle((s) => ({ ...s, template: 'zoom_punch' }))}
-                    className={`${chipCls(style.template === 'zoom_punch')} w-full text-[11px] font-bold`}
+                    className={`${chipCls(style.template === 'zoom_punch')} w-full text-xs font-bold`}
                   >
                     Zoom punch-ins on loud moments (layout)
                   </button>
                   {pictures.length + texts.length > 0 && (
-                    <p className="text-[11px] text-slate-500">Texts and pictures can pop in: select one and turn on Pop in.</p>
+                    <p className="text-xs text-slate-500">Texts and pictures can pop in: select one and turn on Pop in.</p>
                   )}
                 </div>
               )}
 
               {tool === 'crop' && (
                 <div className="space-y-4">
-                  <h3 className="text-sm font-bold text-white">Crop</h3>
+                  <h3 className="text-base sign-type text-white">Crop</h3>
                   <Toggle
                     on={Boolean(crop)}
                     onClick={() => setCrop(crop ? null : cropFor(maxCropW * 0.8))}
@@ -1380,11 +1391,11 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                           setCrop({ ...n, x: clamp(cx - n.w / 2, 0, 1 - n.w), y: clamp(cy - n.h / 2, 0, 1 - n.h) });
                         }}
                       />
-                      <p className="text-[11px] text-slate-400">Drag the video in the preview to move the frame.</p>
+                      <p className="text-xs text-slate-400">Drag the video in the preview to move the frame.</p>
                     </>
                   ) : (
                     <div className="space-y-2">
-                      <p className="text-[11px] text-slate-400">Off: the layout (Style) decides the framing. Facecam layouts look for the webcam here:</p>
+                      <p className="text-xs text-slate-400">Off: the layout (Style) decides the framing. Facecam layouts look for the webcam here:</p>
                       <select value={String(style.facecam_position || 'auto')} onChange={(e) => setStyle((s) => ({ ...s, facecam_position: e.target.value }))} className={inputCls}>
                         <option value="auto">Find the facecam</option>
                         <option value="top_left">Top left</option>
@@ -1399,13 +1410,13 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
 
               {tool === 'picture' && (
                 <div className="space-y-4">
-                  <h3 className="text-sm font-bold text-white">Pictures</h3>
-                  <label className="flex items-center justify-center gap-2 px-4 py-6 rounded-xl border border-dashed border-slate-700 hover:border-violet-500 text-xs text-slate-300 cursor-pointer">
+                  <h3 className="text-base sign-type text-white">Pictures</h3>
+                  <label className="flex items-center justify-center gap-2 px-4 py-6 rounded-xl border border-dashed border-slate-700 hover:border-[var(--sign)] text-xs text-slate-300 cursor-pointer">
                     {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
                     {uploading ? 'Uploading...' : 'Add a picture (PNG, JPG, WEBP, GIF)'}
                     <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && void uploadPicture(e.target.files[0])} />
                   </label>
-                  <p className="text-[11px] text-slate-500">Memes, logos, stickers. PNGs with a see-through background work best.</p>
+                  <p className="text-xs text-slate-500">Memes, logos, stickers. PNGs with a see-through background work best.</p>
                   {selPic && (
                     <div className="space-y-3 border-t border-slate-800 pt-4">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1416,7 +1427,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                         <Num label="From (s)" value={selPic.start} onChange={(v) => updPic(selPic.id, { start: clamp(v, 0, selPic.end - 0.2) })} />
                         <Num label="To (s)" value={selPic.end} onChange={(v) => updPic(selPic.id, { end: clamp(v, selPic.start + 0.2, clipLen) })} />
                       </div>
-                      <button type="button" onClick={() => removeLayer(selPic.id)} className="w-full inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-rose-500/20 hover:text-rose-300 text-[11px] font-semibold text-slate-200 cursor-pointer">
+                      <button type="button" onClick={() => removeLayer(selPic.id)} className="w-full inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-rose-500/20 hover:text-rose-300 text-xs font-semibold text-slate-200 cursor-pointer">
                         <Trash2 className="w-3.5 h-3.5" /> Remove picture
                       </button>
                     </div>
@@ -1477,7 +1488,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                         <div
                           key={p.id}
                           onPointerDown={startDrag('stage-pic', p.id, [p.x, p.y])}
-                          className={`absolute cursor-move ${isSel ? 'ring-2 ring-violet-400' : ''} ${visible ? '' : 'opacity-30'}`}
+                          className={`absolute cursor-move ${isSel ? 'ring-2 ring-[var(--sign)]' : ''} ${visible ? '' : 'opacity-30'}`}
                           style={{ left: p.x * stageW, top: p.y * stageH, width: p.w * stageW, transform: 'translate(-50%, -50%)', opacity: visible ? p.opacity : 0.3 }}
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1493,7 +1504,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                       <div
                         key={t.id}
                         onPointerDown={startDrag('stage-text', t.id, [t.x, t.y])}
-                        className={`absolute cursor-move whitespace-pre-wrap ${isSel ? 'ring-2 ring-violet-400 ring-offset-2 ring-offset-transparent' : ''} ${visible ? '' : 'opacity-30'}`}
+                        className={`absolute cursor-move whitespace-pre-wrap ${isSel ? 'ring-2 ring-[var(--sign)] ring-offset-2 ring-offset-transparent' : ''} ${visible ? '' : 'opacity-30'}`}
                         style={{
                           left: t.x * stageW,
                           top: t.y * stageH,
@@ -1517,7 +1528,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                     );
                   })}
               </div>
-              <div className="flex items-center gap-3 text-[11px]">
+              <div className="flex items-center gap-3 text-xs">
                 <button type="button" onClick={togglePlay} className="w-9 h-9 rounded-xl bg-violet-600 hover:bg-violet-700 text-white flex items-center justify-center cursor-pointer" aria-label={playing ? 'Pause' : 'Play'}>
                   {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                 </button>
@@ -1534,7 +1545,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
           {/* Tracks */}
           <div className="shrink-0 border-t border-slate-800 bg-slate-900/70 px-6 py-3 select-none">
             <div className="flex gap-3">
-              <div className="w-20 shrink-0 space-y-1.5 pt-5 text-[10px] font-bold text-slate-400">
+              <div className="w-20 shrink-0 space-y-1.5 pt-5 text-xs font-bold text-slate-400">
                 {['Video', 'Captions', 'Texts', 'Pictures', 'Music', 'Sounds'].map((l) => (
                   <div key={l} className="h-8 flex items-center">
                     {l}
@@ -1571,7 +1582,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                     <div className="absolute inset-y-0 left-0 bg-slate-950/80" style={{ width: pctS(trim[0]) }} />
                     <div className="absolute inset-y-0 right-0 bg-slate-950/80" style={{ left: pctS(trim[1]) }} />
                     <div className="absolute inset-y-0 border border-dashed border-cyan-300/50 rounded-xl pointer-events-none" style={{ left: pctS(data.window[0]), width: `calc(${pctS(data.window[1])} - ${pctS(data.window[0])})` }} />
-                    <div onPointerDown={startDrag('trim-move', undefined, [...trim])} className="absolute inset-y-0 border-y-2 border-violet-500 cursor-grab" style={{ left: pctS(trim[0]), width: `calc(${pctS(trim[1])} - ${pctS(trim[0])})` }} />
+                    <div onPointerDown={startDrag('trim-move', undefined, [...trim])} className="absolute inset-y-0 border-y-2 border-[var(--sign)] cursor-grab" style={{ left: pctS(trim[0]), width: `calc(${pctS(trim[1])} - ${pctS(trim[0])})` }} />
                     {(['trim-start', 'trim-end'] as const).map((kd) => (
                       <div key={kd} onPointerDown={startDrag(kd, undefined, [...trim])} className="absolute inset-y-0 w-3 -ml-1.5 bg-violet-500 hover:bg-violet-400 rounded-xl cursor-ew-resize flex items-center justify-center" style={{ left: pctS(kd === 'trim-start' ? trim[0] : trim[1]) }}>
                         <span className="w-0.5 h-4 bg-white/80 rounded-xl" />
@@ -1608,7 +1619,7 @@ export default function StudioEditor({ clip, apiBase, aiProvider = 'local', apiK
                           key={l.id}
                           onPointerDown={startDrag('block-move', l.id, [l.start, l.end])}
                           className={`absolute inset-y-1 rounded-xl text-[9px] font-semibold px-2 truncate cursor-grab ${
-                            selected === l.id ? 'bg-fuchsia-500 text-white ring-1 ring-white' : kind === 'text' ? 'bg-fuchsia-500/50 text-fuchsia-50' : 'bg-amber-500/50 text-amber-50'
+                            selected === l.id ? 'bg-fuchsia-500 text-white ring-1 ring-white' : kind === 'text' ? 'bg-[var(--sign)]/50 text-fuchsia-50' : 'bg-amber-500/50 text-amber-50'
                           }`}
                           style={{ left: pctC(l.start), width: `calc(${pctC(l.end)} - ${pctC(l.start)})` }}
                         >

@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown, Clock, Download, Film, HardDrive, History, MessageSquare, Trash2, Video, Zap } from 'lucide-react';
-import OutputGallery from './OutputGallery';
+import ClipGallery from '@/components/agent/ClipGallery';
 import LiveTimeline from './LiveTimeline';
 import type { ClipOutput } from '@/types';
 
@@ -103,7 +103,7 @@ export default function CompletedSessions({
       const data = await r.json();
       if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
       notify('success', what === 'recording' ? 'Recording deleted' : 'Session deleted',
-        what === 'recording' ? 'The clips from this session are still in My Clips.' : `${data.clips} clip(s) removed from your Clips folder.`);
+        what === 'recording' ? 'The clips from this session are still in your library.' : `${data.clips} clip(s) removed from your Clips folder.`);
       await load();
       onLibraryChanged();
     } catch (e) {
@@ -119,7 +119,7 @@ export default function CompletedSessions({
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
-          <h3 className="text-sm font-bold text-neutral-100 flex items-center gap-2">
+          <h3 className="text-base sign-type text-neutral-100 flex items-center gap-2">
             <History className="w-4 h-4 text-cyan-400" />
             Completed sessions {sessions ? `(${sessions.length})` : ''}
           </h3>
@@ -129,7 +129,7 @@ export default function CompletedSessions({
           </p>
         </div>
         {total > 0 && (
-          <span className="text-[11px] font-mono text-neutral-400 flex items-center gap-1.5">
+          <span className="text-xs font-mono text-neutral-400 flex items-center gap-1.5">
             <HardDrive className="w-3.5 h-3.5" /> recordings use {gb(total)}
           </span>
         )}
@@ -164,7 +164,7 @@ export default function CompletedSessions({
                       <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                       {s.title}
                     </p>
-                    <p className="text-[11px] font-mono text-neutral-500 truncate">
+                    <p className="text-xs font-mono text-neutral-500 truncate">
                       {when(s)}
                       {s.platform ? ` · ${s.platform}` : ''}
                       {s.stop_reason ? ` · ${s.stop_reason}` : ''}
@@ -202,7 +202,7 @@ export default function CompletedSessions({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[11px] font-mono text-slate-300">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono text-slate-300">
                   <span className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2.5">
                     <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" /> {length ? hms(length) : '-'} streamed
                   </span>
@@ -270,7 +270,7 @@ export default function CompletedSessions({
                       <div className="space-y-2">
                         <h4 className="text-xs font-bold text-neutral-200">Clips from this session ({clips.length})</h4>
                         {clips.length > 0 ? (
-                          <OutputGallery
+                          <ClipGallery
                             clips={clips}
                             onDeleteClip={onDeleteClip}
                             onEditClip={onEditClip}

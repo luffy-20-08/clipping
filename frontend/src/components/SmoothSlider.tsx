@@ -49,7 +49,7 @@ export default function SmoothSlider({
       <div className={`group relative flex items-center ${compact ? 'h-6' : 'h-8'}`}>
         {/* Track */}
         <div
-          className={`absolute inset-x-0 rounded-xl bg-slate-950/90 border border-slate-800 overflow-hidden transition-colors group-hover:border-slate-700 group-focus-within:ring-2 group-focus-within:ring-blue-500/35 ${
+          className={`absolute inset-x-0 rounded-xl bg-slate-950/90 border border-slate-800 overflow-hidden transition-colors group-hover:border-slate-700 group-focus-within:ring-2 group-focus-within:ring-[var(--sign)]/35 ${
             compact ? 'h-2' : 'h-3'
           }`}
         >
@@ -80,14 +80,14 @@ export default function SmoothSlider({
 
         {/* Capsule thumb with grip bar */}
         <motion.div
-          className={`pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-xl bg-slate-50 border-2 border-blue-600 shadow-md flex items-center justify-center transition-shadow duration-150 group-hover:shadow-lg group-hover:ring-4 group-hover:ring-blue-500/20 group-active:scale-105 group-focus-within:ring-4 group-focus-within:ring-blue-500/30 ${
+          className={`pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-xl bg-slate-50 border-2 border-[var(--sign)] shadow-md flex items-center justify-center transition-shadow duration-150 group-hover:shadow-lg group-hover:ring-4 group-hover:ring-[var(--sign)]/20 group-active:scale-105 group-focus-within:ring-4 group-focus-within:ring-[var(--sign)]/30 ${
             compact ? 'w-5 h-4' : 'w-7 h-5'
           }`}
           initial={false}
           animate={{ left: `${pct}%` }}
           transition={transition}
         >
-          <span className={`rounded-xl bg-blue-600/80 ${compact ? 'w-0.5 h-2' : 'w-0.5 h-2.5'}`} />
+          <span className={`rounded-xl bg-slate-950 ${compact ? 'w-0.5 h-2' : 'w-0.5 h-2.5'}`} />
         </motion.div>
 
         <input
@@ -104,7 +104,7 @@ export default function SmoothSlider({
       </div>
 
       {marks && marks.length > 0 && (
-        <div className="relative h-6 text-[11px] font-mono">
+        <div className="relative h-6 text-xs font-mono">
           {marks.map((m) => {
             const at = ((m - min) / span) * 100;
             const shift = at <= 0 ? '' : at >= 100 ? '-translate-x-full' : '-translate-x-1/2';
@@ -117,7 +117,7 @@ export default function SmoothSlider({
                 onClick={() => onChange(m)}
                 className={`absolute ${shift} px-1.5 py-0.5 rounded-xl transition-colors cursor-pointer ${
                   isActive
-                    ? 'bg-blue-600/15 text-blue-400 font-bold border border-blue-500/35'
+                    ? 'text-slate-50 font-bold border border-[var(--sign)]'
                     : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/70'
                 }`}
                 style={{ left: `${at}%` }}

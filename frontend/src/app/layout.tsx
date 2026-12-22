@@ -1,14 +1,13 @@
-import type { Metadata } from "next";
-import "./globals.css";
+import type { Metadata } from 'next';
+import { AgentProvider } from '@/components/agent/AgentContext';
+import './globals.css';
 
 export const metadata: Metadata = {
-  title: "Hookline — Pro Creator Studio",
-  description:
-    "Turn podcasts, live streams, and long videos into ready-to-post 9:16 vertical shorts locally with Whisper AI and FFmpeg.",
+  title: { default: 'Hookline', template: '%s | Hookline' },
+  description: 'An agent on your own computer that clips streams, studies your posted Reels and asks before it posts.',
 };
 
-// Runs before first paint: applies the saved theme (or system preference) so the studio never flashes.
-const THEME_SCRIPT = `try{var t=localStorage.getItem('autoshorts-theme');if(t!=='light'&&t!=='dark'){t=window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'}var c=document.documentElement.classList;c.remove('dark','light');c.add(t)}catch(e){}`;
+const THEME_SCRIPT = `try{var t=localStorage.getItem('autoshorts-theme');if(t!=='light'&&t!=='dark'){t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'}var c=document.documentElement.classList;c.remove('dark','light');c.add(t)}catch(e){}`;
 
 export default function RootLayout({
   children,
@@ -20,7 +19,9 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body className="min-h-full flex flex-col bg-slate-950 text-slate-100">{children}</body>
+      <body className="min-h-full flex flex-col bg-[var(--bg-canvas)] text-slate-100">
+        <AgentProvider>{children}</AgentProvider>
+      </body>
     </html>
   );
 }

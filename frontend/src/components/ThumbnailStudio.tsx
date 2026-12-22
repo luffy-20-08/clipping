@@ -75,7 +75,7 @@ function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) 
           // clipboard blocked: nothing to do
         }
       }}
-      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-200 transition cursor-pointer shrink-0"
+      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-200 transition cursor-pointer shrink-0"
     >
       <AnimatePresence mode="wait" initial={false}>
         <motion.span
@@ -235,8 +235,8 @@ export default function ThumbnailStudio({ aiProvider, apiKey, onOpenSettings, no
     <div className="space-y-8">
       <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <h2 className="text-2xl font-extrabold text-white flex items-center gap-2">
-            <Wand2 className="w-6 h-6 text-blue-400" />
+          <h2 className="text-2xl sign-type text-white flex items-center gap-2">
+            <Wand2 className="w-6 h-6 text-slate-300" />
             Thumbnail <span className="text-fresh">Maker</span>
           </h2>
           <p className="text-sm text-slate-400 max-w-2xl">
@@ -280,10 +280,10 @@ export default function ThumbnailStudio({ aiProvider, apiKey, onOpenSettings, no
             }}
             className={`rounded-xl border-2 border-dashed p-12 text-center cursor-pointer transition-all duration-200 ${
               dragging
-                ? 'border-blue-400 bg-blue-500/10 scale-[1.01]'
+                ? 'border-[var(--sign)] bg-[var(--sign)]/15 scale-[1.01]'
                 : file
                 ? 'border-cyan-500/50 bg-cyan-500/5'
-                : 'border-slate-700 hover:border-blue-500/60 hover:bg-slate-800/40'
+                : 'border-slate-700 hover:border-[var(--sign)] hover:bg-slate-800/40'
             }`}
           >
             <input
@@ -311,7 +311,7 @@ export default function ThumbnailStudio({ aiProvider, apiKey, onOpenSettings, no
 
           <label className="block space-y-2">
             <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
-              <Type className="w-4 h-4 text-blue-400" />
+              <Type className="w-4 h-4 text-slate-300" />
               What happens in it? <span className="font-normal text-slate-500">(optional, makes the titles better)</span>
             </span>
             <input
@@ -319,13 +319,13 @@ export default function ThumbnailStudio({ aiProvider, apiKey, onOpenSettings, no
               onChange={(e) => setContext(e.target.value)}
               maxLength={300}
               placeholder="e.g. Valorant clutch 1v4 with a knife, streamer goes crazy"
-              className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-4 py-3 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-4 py-3 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[var(--sign)]"
             />
           </label>
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-blue-400" />
+            <p className="text-xs text-slate-400 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-slate-300" />
               {aiProvider === 'gemini' && apiKey
                 ? 'Titles are written by Gemini with your key.'
                 : 'Titles are written by Ollama if it is running, otherwise by the built-in writer.'}
@@ -383,11 +383,11 @@ export default function ThumbnailStudio({ aiProvider, apiKey, onOpenSettings, no
               return (
                 <div
                   key={s.label}
-                  className={`flex items-center gap-2 p-3 rounded-xl border text-[11px] font-semibold transition-colors ${
+                  className={`flex items-center gap-2 p-3 rounded-xl border text-xs font-semibold transition-colors ${
                     done
                       ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
                       : active
-                      ? 'border-blue-500/40 bg-blue-500/10 text-slate-100'
+                      ? 'border-[var(--sign)] bg-[var(--sign)]/15 text-slate-100'
                       : 'border-slate-800 text-slate-500'
                   }`}
                 >
@@ -411,8 +411,8 @@ export default function ThumbnailStudio({ aiProvider, apiKey, onOpenSettings, no
         <div className="space-y-6">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">Thumbnails</h3>
-              <span className="text-[11px] text-slate-400">Change the words and press Redo to try your own.</span>
+              <h3 className="text-base sign-type text-white">Thumbnails</h3>
+              <span className="text-xs text-slate-400">Change the words and press Redo to try your own.</span>
             </div>
             <div className={`grid gap-6 ${vertical ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3' : 'grid-cols-1 lg:grid-cols-2'}`}>
               <AnimatePresence>
@@ -445,7 +445,7 @@ export default function ThumbnailStudio({ aiProvider, apiKey, onOpenSettings, no
                           <Loader2 className="w-8 h-8 text-white animate-spin" />
                         </div>
                       )}
-                      <span className="absolute top-2 left-2 px-2.5 py-1 rounded-xl bg-black/70 text-white text-[11px] font-bold">
+                      <span className="absolute top-2 left-2 px-2.5 py-1 rounded-xl bg-black/70 text-white text-xs font-bold">
                         {t.label}
                       </span>
                     </div>
@@ -456,7 +456,7 @@ export default function ThumbnailStudio({ aiProvider, apiKey, onOpenSettings, no
                         onKeyDown={(e) => e.key === 'Enter' && void redo(t)}
                         maxLength={40}
                         aria-label={`Words on the ${t.label} thumbnail`}
-                        className="flex-1 min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        className="flex-1 min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--sign)]"
                       />
                       <button
                         type="button"
@@ -486,11 +486,11 @@ export default function ThumbnailStudio({ aiProvider, apiKey, onOpenSettings, no
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
                 <div className="flex items-center justify-between gap-3">
-                  <h3 className="text-base font-bold text-white flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-blue-400" />
+                  <h3 className="text-base sign-type text-white flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-slate-300" />
                     Title ideas
                   </h3>
-                  <span className="text-[11px] font-mono text-slate-400">by {pack.writer}</span>
+                  <span className="text-xs font-mono text-slate-400">by {pack.writer}</span>
                 </div>
                 <div className="space-y-2">
                   {pack.titles.map((title, i) => (
@@ -507,9 +507,9 @@ export default function ThumbnailStudio({ aiProvider, apiKey, onOpenSettings, no
                   ))}
                 </div>
                 {builtIn && (
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-xs text-slate-400">
                     Want AI-written titles?{' '}
-                    <button type="button" onClick={onOpenSettings} className="text-blue-400 hover:text-blue-300 font-semibold cursor-pointer">
+                    <button type="button" onClick={onOpenSettings} className="text-slate-300 hover:text-slate-300 font-semibold cursor-pointer">
                       Add a Gemini key in Settings
                     </button>{' '}
                     or run Ollama, then make thumbnails again.
@@ -520,7 +520,7 @@ export default function ThumbnailStudio({ aiProvider, apiKey, onOpenSettings, no
               <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-3">
-                    <h3 className="text-base font-bold text-white">Caption</h3>
+                    <h3 className="text-base sign-type text-white">Caption</h3>
                     <CopyButton text={pack.description} />
                   </div>
                   <p className="whitespace-pre-line text-sm text-slate-200 bg-slate-950/50 border border-slate-800 rounded-xl p-3">
@@ -529,7 +529,7 @@ export default function ThumbnailStudio({ aiProvider, apiKey, onOpenSettings, no
                 </div>
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-3">
-                    <h3 className="text-base font-bold text-white flex items-center gap-1.5">
+                    <h3 className="text-base sign-type text-white flex items-center gap-1.5">
                       <Hash className="w-4 h-4 text-cyan-400" />
                       Hashtags
                     </h3>

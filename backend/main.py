@@ -42,6 +42,8 @@ from core.config import (
     OUTPUT_DIR,
     AUDIO_DIR,
     CORS_ORIGINS,
+    ensure_samples_dirs,
+    redact_secrets,
 )
 from core.hardware import get_system_info
 from core.job_manager import job_manager
@@ -66,11 +68,42 @@ from pipeline.downloader import (
 )
 from pipeline.live_session import run_live_session
 
+class SecretRedactingFilter(logging.Filter):
+    """Scrubs tokens, query secrets, and Bearer/OAuth headers from log records."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            msg = record.getMessage()
+        except Exception:
+            msg = str(record.msg)
+        record.msg = redact_secrets(msg)
+        record.args = ()
+        # Tracebacks are only formatted later, by the handler. Format them here, so a token in an
+        # exception's text or URL is scrubbed too (formatters reuse exc_text when it is set).
+        if record.exc_info and not record.exc_text:
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        if record.exc_text:
+            record.exc_text = redact_secrets(record.exc_text)
+        return True
+
+
+def _install_secret_redacting_filter() -> None:
+    flt = SecretRedactingFilter()
+    for lname in ("", "autoshorts", "httpx", "uvicorn", "uvicorn.access", "uvicorn.error"):
+        lg = logging.getLogger(lname)
+        if not any(isinstance(f, SecretRedactingFilter) for f in lg.filters):
+            lg.addFilter(flt)
+        for handler in lg.handlers:
+            if not any(isinstance(f, SecretRedactingFilter) for f in handler.filters):
+                handler.addFilter(flt)
+
+
 # Logging configuration
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
+_install_secret_redacting_filter()
 logger = logging.getLogger("autoshorts.main")
 
 # ==============================================================================
@@ -85,7 +118,7 @@ _CANCELLED: set = set()   # jobs the user cancelled: later updates (from worker 
 
 def mark_cancelled(job_id: str) -> None:
     update_job_state(job_id, status="cancelled", progress=100.0,
-                     stage="Cancelled. Clips finished before that are in My Clips.", error=None)
+                     stage="Cancelled. Clips finished before that are in your library.", error=None)
     _CANCELLED.add(job_id)
 
 
@@ -1840,6 +1873,7 @@ def cleanup_job_dir(job_id: str) -> None:
 # ==============================================================================
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    ensure_samples_dirs()
     loop = asyncio.get_running_loop()
     job_manager.set_loop(loop)
     check_ytdlp_version()

@@ -571,6 +571,8 @@ def approve_and_publish_draft(
         draft = _row_to_draft(row)
         if draft["status"] == "published":
             return draft
+        if draft["status"] == "rejected":
+            raise sp.PostError("This draft was rejected and cannot be published.")
         if draft["status"] == "publishing":
             raise sp.PostError("This Reel is already being published.")
 

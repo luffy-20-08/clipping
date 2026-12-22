@@ -243,7 +243,7 @@ export default function TrimBar({
           {/* selection */}
           <div
             onPointerDown={(ev) => onPointerDown(ev, 'move')}
-            className="absolute inset-y-0 border-y-2 border-violet-500 cursor-grab active:cursor-grabbing"
+            className="absolute inset-y-0 border-y-2 border-[var(--sign)] cursor-grab active:cursor-grabbing"
             style={{ left: pct(s), width: `calc(${pct(e)} - ${pct(s)})` }}
           />
           {/* handles */}
@@ -272,7 +272,7 @@ export default function TrimBar({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="font-mono text-slate-300">
           {fmtTime(s)} → {fmtTime(e)} · <span className="text-white font-bold">{(e - s).toFixed(1)} s</span>
           {original && (
@@ -285,7 +285,7 @@ export default function TrimBar({
             <button
               type="button"
               onClick={() => original && onChange(original)}
-              className="inline-flex items-center gap-1 text-violet-400 hover:text-violet-300 font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1 text-slate-300 hover:text-slate-300 font-semibold cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" /> Reset
             </button>

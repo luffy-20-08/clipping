@@ -1,7 +1,7 @@
 """
 Posting finished clips to YouTube Shorts and Instagram Reels.
 
-Accounts live in storage/social_accounts.json (local only; never sent to the frontend).
+Accounts live in storage/social_accounts.json (names and ids); every token and client secret lives in .env only.
 
 YouTube: the user makes a Google Cloud OAuth client of type "Desktop app" with the YouTube Data
 API v3 enabled, pastes its id + secret, and signs in in their browser. Google allows any
@@ -19,23 +19,26 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import secrets
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 import httpx
 
 from core.config import (
+    ALLOWED_IG_GRAPH_HOSTS,
     IG_GRAPH_VERSION,
     IG_TOKEN_MAX_AGE_DAYS,
     IG_TOKEN_REFRESH_AFTER_DAYS,
     IG_TOKEN_WARN_DAYS,
     PORT,
     STORAGE_DIR,
+    get_ig_graph_host,
     get_ig_graph_version,
     redact_secrets,
     update_dotenv_keys,
@@ -95,17 +98,65 @@ def _migrate(data: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+# Secrets of the accounts are kept in .env as ACCT_<ID>_<FIELD> and never written to the accounts file.
+SECRET_FIELDS = ("access_token", "refresh_token")
+CLIENT_KEYS = {"client_id": "YOUTUBE_CLIENT_ID", "client_secret": "YOUTUBE_CLIENT_SECRET"}
+
+
+def _secrets_in_env() -> bool:
+    """False only for tests with their own storage folder and no .env of their own."""
+    return bool(os.getenv("AUTOSHORTS_DOTENV_PATH")) or not os.getenv("BACKEND_BASE_DIR")
+
+
+def _secret_key(account_id: Any, field: str) -> str:
+    return f"ACCT_{re.sub(r'[^A-Za-z0-9]', '_', str(account_id))}_{field}".upper()
+
+
+def _ensure_dotenv() -> None:
+    from core.config import active_dotenv_path
+    dp = active_dotenv_path()
+    if not dp.exists():
+        dp.write_text("# Hookline local secrets (never commit)\n", encoding="utf-8")
+
+
 def _load() -> Dict[str, Any]:
     try:
-        return _migrate(json.loads(ACCOUNTS_FILE.read_text(encoding="utf-8")))
+        data = _migrate(json.loads(ACCOUNTS_FILE.read_text(encoding="utf-8")))
     except Exception:
         return _migrate({})
+    if not _secrets_in_env():
+        return data
+    inline = any(a.get(f) for a in data["accounts"] for f in SECRET_FIELDS) or bool(data["youtube_client"])
+    if inline:  # written by an older version: move the secrets to .env now
+        _save(data)
+    for field, key in CLIENT_KEYS.items():
+        if os.getenv(key):
+            data["youtube_client"][field] = os.environ[key]
+    for a in data["accounts"]:
+        for field in SECRET_FIELDS:
+            val = os.getenv(_secret_key(a["id"], field))
+            if val:
+                a[field] = val
+    return data
 
 
 def _save(data: Dict[str, Any]) -> None:
+    data = _migrate(data)
+    if _secrets_in_env():
+        updates = {key: str(data["youtube_client"].get(field) or "") for field, key in CLIENT_KEYS.items()}
+        for a in data["accounts"]:
+            updates.update({_secret_key(a["id"], f): str(a[f]) for f in SECRET_FIELDS if a.get(f)})
+        # Removed accounts: empty their keys.
+        updates.update({k: "" for k, v in os.environ.items() if k.startswith("ACCT_") and v and k not in updates})
+        updates = {k: v for k, v in updates.items() if os.getenv(k, "") != v}
+        if updates:
+            _ensure_dotenv()
+            update_dotenv_keys(updates)
+        data = {**data, "youtube_client": {},
+                "accounts": [{k: v for k, v in a.items() if k not in SECRET_FIELDS} for a in data["accounts"]]}
     ACCOUNTS_FILE.parent.mkdir(parents=True, exist_ok=True)
     tmp = ACCOUNTS_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(_migrate(data), indent=2), encoding="utf-8")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
     tmp.replace(ACCOUNTS_FILE)
 
 
@@ -209,15 +260,16 @@ def _env_instagram_account(resolve_if_missing: bool = False) -> Optional[Dict[st
     if not token or token in ("your_token_here", "your_access_token_here"):
         return None
     meta = _load_env_meta()
-    host = (os.getenv("IG_GRAPH_HOST") or meta.get("host") or "graph.instagram.com").strip()
+    host = get_ig_graph_host(os.getenv("IG_GRAPH_HOST") or meta.get("host"))
     uid = (os.getenv("IG_USER_ID") or meta.get("user_id") or "").strip()
     name = (meta.get("name") or "").strip() or "Instagram (.env)"
     issued_ts = _parse_token_ts(os.getenv("IG_TOKEN_ISSUED_AT")) or _parse_token_ts(meta.get("token_at"))
     if resolve_if_missing and (not uid or name == "Instagram (.env)"):
         ver = _graph_version()
+        base = f"https://{host}/{ver}"
         try:
             if host == "graph.instagram.com":
-                r = httpx.get(f"https://graph.instagram.com/{ver}/me",
+                r = httpx.get(f"{base}/me",
                               params={"fields": "user_id,username,account_type", "access_token": token}, timeout=15)
                 if r.status_code == 200 and r.json().get("user_id"):
                     j = r.json()
@@ -225,12 +277,12 @@ def _env_instagram_account(resolve_if_missing: bool = False) -> Optional[Dict[st
                     name = j.get("username") or name
             else:
                 if uid:
-                    r = httpx.get(f"https://graph.facebook.com/{ver}/{uid}",
+                    r = httpx.get(f"{base}/{uid}",
                                   params={"fields": "id,username", "access_token": token}, timeout=15)
                     if r.status_code == 200 and r.json().get("id"):
                         name = r.json().get("username") or name
                 else:
-                    r = httpx.get(f"https://graph.facebook.com/{ver}/me/accounts",
+                    r = httpx.get(f"{base}/me/accounts",
                                   params={"fields": "name,instagram_business_account{id,username}", "access_token": token}, timeout=15)
                     if r.status_code == 200:
                         for page in r.json().get("data") or []:
@@ -484,8 +536,8 @@ def youtube_finish_auth(code: str, state: str) -> str:
 def _youtube_token(account_id: Optional[str] = None) -> str:
     yt = get_account("youtube", account_id) or {}
     if not yt.get("refresh_token"):
-        raise PostError("This YouTube channel is not connected any more. Open Posting and connect it again."
-                        if account_id else "YouTube is not connected. Open Posting and press Connect YouTube.")
+        raise PostError("This YouTube channel is not connected any more. Open Settings and connect it again."
+                        if account_id else "YouTube is not connected. Open Settings and press Connect YouTube.")
     if yt.get("access_token") and float(yt.get("expires_at") or 0) > time.time():
         return yt["access_token"]
     client = _youtube_client()
@@ -494,7 +546,7 @@ def _youtube_token(account_id: Optional[str] = None) -> str:
         "refresh_token": yt["refresh_token"], "grant_type": "refresh_token"}, timeout=30)
     if r.status_code != 200:
         raise PostError(f"YouTube sign-in for {yt.get('name') or 'this channel'} expired ({_err_text(r)}). "
-                        "Open Posting and press Reconnect next to it.")
+                        "Open Settings and press Sign in again next to it.")
     tok = r.json()
     _update_account(yt["id"], {"access_token": tok["access_token"],
                                "expires_at": time.time() + float(tok.get("expires_in") or 3600) - 60})
@@ -542,15 +594,13 @@ def post_youtube(mp4: Path, title: str, description: str, tags: List[str], priva
 # ------------------------------------------------------------------------------
 def _save_ig_credentials(token: str, user_id: str, username: str, host: str, issued_ts: Optional[float] = None) -> str:
     """Saves Instagram credentials to .env (never prints or logs token; non-secret meta cached separately)."""
+    host = get_ig_graph_host(host)
     ts = issued_ts or time.time()
     issued_iso = datetime.fromtimestamp(ts, tz=timezone.utc).isoformat(timespec="seconds")
-    use_env = bool(os.getenv("AUTOSHORTS_DOTENV_PATH")) or not os.getenv("BACKEND_BASE_DIR")
-    if use_env:
-        # Ensure .env exists if we are writing tokens there
-        from core.config import active_dotenv_path
-        dp = active_dotenv_path()
-        if not dp.exists():
-            dp.write_text("# Hookline local secrets (never commit)\n", encoding="utf-8")
+    main_acc = _env_instagram_account()
+    # The first account uses the IG_* keys; further accounts are added next to it, not over it.
+    if _secrets_in_env() and (not main_acc or str(main_acc.get("user_id") or user_id) == str(user_id)):
+        _ensure_dotenv()
         update_dotenv_keys({
             "IG_GRAPH_HOST": host,
             "IG_USER_ID": str(user_id),
@@ -570,6 +620,7 @@ def _save_ig_credentials(token: str, user_id: str, username: str, host: str, iss
                     {"access_token": token, "user_id": str(user_id), "name": username or "Instagram",
                      "host": host, "token_at": ts,
                      "connected_at": datetime.now().isoformat(timespec="seconds")})
+    _clear_insights()
     return username or "Instagram"
 
 
@@ -579,7 +630,8 @@ def _save_fb_instagram(token: str, iba: Dict[str, Any]) -> str:
 
 def _granted_permissions(token: str) -> List[str]:
     try:
-        r = httpx.get(f"https://graph.facebook.com/{_graph_version()}/me/permissions",
+        fb_host = get_ig_graph_host("graph.facebook.com")
+        r = httpx.get(f"https://{fb_host}/{_graph_version()}/me/permissions",
                       params={"access_token": token}, timeout=20)
         return [p["permission"] for p in r.json().get("data") or [] if p.get("status") == "granted"]
     except Exception:
@@ -600,7 +652,7 @@ def _portfolio_instagram(token: str, business_id: str = "") -> Optional[Dict[str
     """Instagram account added to a business portfolio without a Facebook Page (system-user tokens).
     Business -> instagram_business_accounts gives IG User ids that can publish. The ID the user
     pastes may also be the Instagram account's own ID (Business settings -> Instagram accounts)."""
-    fb = f"https://graph.facebook.com/{_graph_version()}"
+    fb = f"https://{get_ig_graph_host('graph.facebook.com')}/{_graph_version()}"
     if business_id:
         r = httpx.get(f"{fb}/{business_id}", params={"fields": "id,username", "access_token": token}, timeout=20)
         logger.info(f"Instagram connect: {business_id} as Instagram account -> HTTP {r.status_code}")
@@ -635,17 +687,19 @@ def instagram_connect(access_token: str, business_id: str = "") -> str:
     if not token:
         raise PostError("Paste an Instagram access token first.")
     ver = _graph_version()
+    ig_host = get_ig_graph_host("graph.instagram.com")
+    fb_host = get_ig_graph_host("graph.facebook.com")
     # Instagram Login token (graph.instagram.com)
-    r = httpx.get(f"https://graph.instagram.com/{ver}/me",
+    r = httpx.get(f"https://{ig_host}/{ver}/me",
                   params={"fields": "user_id,username,account_type", "access_token": token}, timeout=20)
     if r.status_code == 200 and r.json().get("user_id"):
         j = r.json()
         if j.get("account_type") == "PERSONAL":
             raise PostError("This is a personal Instagram account. Switch it to Creator or Business in the "
                             "Instagram app (Settings -> Account type) so it can publish Reels.")
-        return _save_ig_credentials(token, str(j["user_id"]), j.get("username") or "Instagram", "graph.instagram.com")
+        return _save_ig_credentials(token, str(j["user_id"]), j.get("username") or "Instagram", ig_host)
     # Facebook Login token -> Page -> linked Instagram business account
-    r2 = httpx.get(f"https://graph.facebook.com/{ver}/me/accounts",
+    r2 = httpx.get(f"https://{fb_host}/{ver}/me/accounts",
                    params={"fields": "name,instagram_business_account{id,username}", "access_token": token}, timeout=20)
     if r2.status_code == 200:
         for page in r2.json().get("data") or []:
@@ -683,13 +737,14 @@ def refresh_instagram_token(account_id: Optional[str] = None, min_age_days: floa
     ig = get_account("instagram", account_id) or {}
     if not ig.get("access_token"):
         raise PostError("Instagram is not connected.")
-    if ig.get("host") != "graph.instagram.com":
+    host = get_ig_graph_host(ig.get("host"))
+    if host != "graph.instagram.com":
         raise PostError("Auto-refresh is only supported for graph.instagram.com tokens; regenerate a Facebook Login token in Meta App Dashboard.")
     issued_ts = _parse_token_ts(ig.get("token_at"))
     if issued_ts is not None and (time.time() - issued_ts) < min_age_days * 86400:
         raise PostError("Instagram tokens must be at least 24 hours old before they can be refreshed.")
     r = httpx.get(
-        "https://graph.instagram.com/refresh_access_token",
+        f"https://{host}/refresh_access_token",
         params={"grant_type": "ig_refresh_token", "access_token": ig["access_token"]},
         timeout=20,
     )
@@ -711,8 +766,9 @@ def exchange_instagram_short_lived_token(short_token: str, app_secret: Optional[
         raise PostError("Provide a short-lived Instagram token.")
     if not secret:
         raise PostError("Set META_APP_SECRET in .env before exchanging a short-lived token.")
+    ig_host = get_ig_graph_host("graph.instagram.com")
     r = httpx.get(
-        "https://graph.instagram.com/access_token",
+        f"https://{ig_host}/access_token",
         params={"grant_type": "ig_exchange_token", "client_secret": secret, "access_token": tok},
         timeout=20,
     )
@@ -720,13 +776,13 @@ def exchange_instagram_short_lived_token(short_token: str, app_secret: Optional[
         raise PostError(f"Short-to-long token exchange failed: {_err_text(r)}")
     long_tok = r.json()["access_token"]
     ver = _graph_version()
-    me = httpx.get(f"https://graph.instagram.com/{ver}/me",
+    me = httpx.get(f"https://{ig_host}/{ver}/me",
                    params={"fields": "user_id,username,account_type", "access_token": long_tok}, timeout=20)
     if me.status_code != 200 or not me.json().get("user_id"):
         raise PostError(f"Token exchanged, but failed to read Instagram profile: {_err_text(me)}")
     j = me.json()
     now_ts = time.time()
-    name = _save_ig_credentials(long_tok, str(j["user_id"]), j.get("username") or "Instagram", "graph.instagram.com", now_ts)
+    name = _save_ig_credentials(long_tok, str(j["user_id"]), j.get("username") or "Instagram", ig_host, now_ts)
     return {"connected": True, "name": name, "token_health": token_health(get_account("instagram"))}
 
 
@@ -740,15 +796,16 @@ def _instagram_account(account_id: Optional[str] = None) -> Dict[str, Any]:
     else:
         ig = get_account("instagram", account_id) or {}
     if not ig.get("access_token") or not ig.get("user_id"):
-        raise PostError("This Instagram account is not connected any more. Set IG_ACCESS_TOKEN in .env or connect in Posting."
-                        if account_id else "Instagram is not connected. Set IG_ACCESS_TOKEN in .env or connect in Posting.")
+        raise PostError("This Instagram account is not connected any more. Set IG_ACCESS_TOKEN in .env or connect it in Settings."
+                        if account_id else "Instagram is not connected. Set IG_ACCESS_TOKEN in .env or connect it in Settings.")
     # Instagram Login tokens last 60 days; auto-refresh after IG_TOKEN_REFRESH_AFTER_DAYS (20d) before expiry.
+    host = get_ig_graph_host(ig.get("host"))
     issued_ts = _parse_token_ts(ig.get("token_at"))
-    if ig.get("host") == "graph.instagram.com" and issued_ts is not None:
+    if host == "graph.instagram.com" and issued_ts is not None:
         age = time.time() - issued_ts
         if IG_TOKEN_REFRESH_AFTER_DAYS * 86400 < age < IG_TOKEN_MAX_AGE_DAYS * 86400:
             try:
-                r = httpx.get("https://graph.instagram.com/refresh_access_token",
+                r = httpx.get(f"https://{host}/refresh_access_token",
                               params={"grant_type": "ig_refresh_token", "access_token": ig["access_token"]}, timeout=20)
                 if r.status_code == 200 and r.json().get("access_token"):
                     ig["access_token"] = r.json()["access_token"]
@@ -763,7 +820,7 @@ def _instagram_account(account_id: Optional[str] = None) -> Dict[str, Any]:
 def get_content_publishing_limit(account_id: Optional[str] = None) -> Dict[str, Any]:
     """Queries official /{ig-user-id}/content_publishing_limit endpoint for API quota usage."""
     ig = _instagram_account(account_id)
-    host, token, uid = ig.get("host") or "graph.instagram.com", ig["access_token"], ig["user_id"]
+    host, token, uid = get_ig_graph_host(ig.get("host")), ig["access_token"], ig["user_id"]
     base = f"https://{host}/{_graph_version()}"
     r = httpx.get(
         f"{base}/{uid}/content_publishing_limit",
@@ -788,7 +845,7 @@ def get_content_publishing_limit(account_id: Optional[str] = None) -> Dict[str, 
 def check_media_container_status(container_id: str, account_id: Optional[str] = None) -> Dict[str, Any]:
     """Queries /{container_id}?fields=status_code,status on the Instagram Graph API."""
     ig = _instagram_account(account_id)
-    host, token = ig.get("host") or "graph.instagram.com", ig["access_token"]
+    host, token = get_ig_graph_host(ig.get("host")), ig["access_token"]
     base = f"https://{host}/{_graph_version()}"
     r = httpx.get(f"{base}/{container_id}", params={"fields": "status_code,status", "access_token": token}, timeout=20)
     if r.status_code != 200:
@@ -799,7 +856,7 @@ def check_media_container_status(container_id: str, account_id: Optional[str] = 
 
 def post_instagram(mp4: Path, caption: str, wait_sec: int = 600, account_id: Optional[str] = None) -> Dict[str, Any]:
     ig = _instagram_account(account_id)
-    host, token, uid = ig.get("host") or "graph.instagram.com", ig["access_token"], ig["user_id"]
+    host, token, uid = get_ig_graph_host(ig.get("host")), ig["access_token"], ig["user_id"]
     ver = _graph_version()
     base = f"https://{host}/{ver}"
     with httpx.Client(timeout=httpx.Timeout(60, read=600, write=600)) as cl:
@@ -810,6 +867,9 @@ def post_instagram(mp4: Path, caption: str, wait_sec: int = 600, account_id: Opt
             raise PostError(f"Instagram would not start the Reel: {_err_text(r)}")
         container = r.json()["id"]
         upload_uri = r.json().get("uri") or f"https://rupload.facebook.com/ig-api-upload/{ver}/{container}"
+        parsed_up = urlparse(upload_uri)
+        if parsed_up.scheme != "https" or (parsed_up.hostname or "").lower() not in (ALLOWED_IG_GRAPH_HOSTS | {"rupload.facebook.com"}):
+            raise PostError("Instagram returned an unexpected upload URL host.")
         size = mp4.stat().st_size
         up = cl.post(upload_uri, content=_chunks(mp4),
                      headers={"Authorization": f"OAuth {token}", "offset": "0", "file_size": str(size),

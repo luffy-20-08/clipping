@@ -181,7 +181,7 @@ def _youtube_analytics(token: str, ids: List[str], since: str) -> Tuple[Dict[str
 def _not_connected(platform: str) -> Dict[str, Any]:
     label = "YouTube" if platform == "youtube" else "Instagram"
     return {"connected": False, "name": None, "state": "not_connected", "totals": None, "analytics": None,
-            "items": [], "accounts": [], "message": f"Connect {label} on the Posting page to see its numbers."}
+            "items": [], "accounts": [], "message": f"Connect {label} in Settings to see its numbers."}
 
 
 def youtube_insights(acc: Dict[str, Any]) -> Dict[str, Any]:
@@ -276,6 +276,7 @@ def _is_permission_error(st: int, j: Any) -> bool:
 
 
 def instagram_insights(acc: Dict[str, Any]) -> Dict[str, Any]:
+    from core.config import get_ig_graph_host
     from pipeline import social_post as sp
     base: Dict[str, Any] = {"connected": True, "account_id": acc["id"], "name": acc.get("name"), "state": "ok",
                             "message": None, "totals": None, "analytics": None, "items": [],
@@ -285,14 +286,14 @@ def instagram_insights(acc: Dict[str, Any]) -> Dict[str, Any]:
     except sp.PostError as e:
         return {**base, "state": "reconnect", "message": str(e)}
     base["token_health"] = sp.token_health(ig)
-    host, token, uid = ig.get("host") or "graph.instagram.com", ig["access_token"], ig["user_id"]
+    host, token, uid = get_ig_graph_host(ig.get("host")), ig["access_token"], ig["user_id"]
     ver = sp._graph_version()
     gbase = f"https://{host}/{ver}"
     st, j = _http_get(f"{gbase}/{uid}", params={"fields": "username,followers_count,media_count", "access_token": token})
     if st != 200:
         if _is_permission_error(st, j):
             return {**base, "state": "reconnect", "message": "Instagram refused this token (it may have expired). "
-                                                             "Update IG_ACCESS_TOKEN in .env or open Posting."}
+                                                             "Update IG_ACCESS_TOKEN in .env or paste a new one in Settings."}
         return {**base, "state": "error", "message": f"Instagram did not answer: {_err(j).get('message')}"}
     base["name"] = j.get("username") or base["name"]
     base["totals"] = {"followers": _int(j.get("followers_count")), "posts": _int(j.get("media_count"))}
@@ -319,7 +320,7 @@ def instagram_insights(acc: Dict[str, Any]) -> Dict[str, Any]:
     perm = IG_FB_INSIGHTS_PERM if host == "graph.facebook.com" else IG_IG_INSIGHTS_PERM
     reconnect = {"state": "reconnect", "permission": perm,
                  "message": f"Views, reach, watch time, shares and saves need the {perm} permission. Generate a new Instagram "
-                            f"token with {perm} ticked and update .env (or Posting)."}
+                            f"token with {perm} ticked and update .env (or paste it in Settings)."}
     if host == "graph.facebook.com":
         granted = sp._granted_permissions(token)
         if granted and perm not in granted:

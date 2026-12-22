@@ -58,7 +58,7 @@ export default function ClockPicker({ value, confirmLabel, taken = [], onConfirm
   const handAngle = handIndex * 30; // degrees from 12 o'clock
 
   const seg = (on: boolean) =>
-    `px-2 rounded-xl transition-colors cursor-pointer ${on ? 'bg-violet-500/20 text-violet-300' : 'text-white hover:bg-slate-800'}`;
+    `px-2 rounded-xl transition-colors cursor-pointer ${on ? 'bg-[var(--sign)]/15 text-slate-300' : 'text-white hover:bg-slate-800'}`;
 
   return (
     <motion.div
@@ -98,12 +98,12 @@ export default function ClockPicker({ value, confirmLabel, taken = [], onConfirm
       {/* Clock face */}
       <div className="relative mx-auto rounded-full bg-slate-950/70 border border-slate-800" style={{ width: FACE, height: FACE }}>
         <motion.div
-          className="absolute left-1/2 top-1/2 w-0.5 bg-violet-500 origin-bottom rounded-xl"
+          className="absolute left-1/2 top-1/2 w-0.5 bg-[var(--sign)] origin-bottom rounded-xl"
           style={{ height: R_NUM, marginLeft: -1, marginTop: -R_NUM }}
           animate={{ rotate: handAngle }}
           transition={{ type: 'spring', stiffness: 380, damping: 30 }}
         />
-        <div className="absolute left-1/2 top-1/2 w-2 h-2 -ml-1 -mt-1 rounded-full bg-violet-500" />
+        <div className="absolute left-1/2 top-1/2 w-2 h-2 -ml-1 -mt-1 rounded-full bg-[var(--sign)]" />
         {Array.from({ length: 12 }, (_, i) => {
           const label = mode === 'hour' ? (i === 0 ? 12 : i) : i * 5;
           const on = i === handIndex;
@@ -132,7 +132,7 @@ export default function ClockPicker({ value, confirmLabel, taken = [], onConfirm
         })}
       </div>
 
-      <p className="text-[11px] text-slate-400 text-center">
+      <p className="text-xs text-slate-400 text-center">
         {mode === 'hour' ? 'Pick the hour' : 'Pick the minutes'} · posts every day at{' '}
         <span className="font-mono text-slate-200">{result}</span>
         {isTaken && <span className="block text-amber-300">That time is already in the list.</span>}
