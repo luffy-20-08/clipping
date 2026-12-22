@@ -11,7 +11,7 @@ from api.schemas import ClipInfo
 
 
 async def test_all():
-    print("=== Testing All AutoShorts Backend Endpoints ===")
+    print("=== Testing All Hookline Backend Endpoints ===")
 
     # 1. Health Check
     h = await health_check()

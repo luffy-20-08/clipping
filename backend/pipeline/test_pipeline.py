@@ -1,5 +1,5 @@
 ﻿"""
-Comprehensive Test Suite for AutoShorts AI & Video Processing Pipeline.
+Comprehensive Test Suite for Hookline & Video Processing Pipeline.
 Tests:
 1. Audio Extractor (16kHz mono WAV extraction)
 2. Subtitle Generator (Hormozi, Minimalist, Bold Neon ASS styling and word highlights)

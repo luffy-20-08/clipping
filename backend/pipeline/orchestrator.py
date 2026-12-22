@@ -1,5 +1,5 @@
 """
-Orchestrator module for AutoShorts pipeline.
+Orchestrator module for Hookline pipeline.
 Coordinates the end-to-end video processing workflow:
 Audio extraction -> Whisper transcription -> Highlight detection -> Subtitle generation -> FFmpeg rendering.
 """

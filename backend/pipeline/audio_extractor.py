@@ -1,5 +1,5 @@
 """
-Audio Extractor module for AutoShorts pipeline.
+Audio Extractor module for Hookline pipeline.
 Extracts 16kHz mono PCM WAV audio from video files using FFmpeg.
 """
 

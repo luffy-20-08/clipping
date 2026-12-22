@@ -1,5 +1,5 @@
 """
-Highlight Detector Module for AutoShorts Pipeline.
+Highlight Detector Module for Hookline Pipeline.
 
 Implements zero-cost, local AI highlight detection without any paid APIs:
 1. Audio RMS Energy Peaks (loudness/cheering/excitement analysis via scipy & pydub)

@@ -1,5 +1,5 @@
 """
-AutoShorts AI & Video Processing Pipeline Package.
+Hookline & Video Processing Pipeline Package.
 """
 
 from .audio_extractor import extract_audio, get_media_duration

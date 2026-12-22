@@ -1,5 +1,5 @@
 """
-Template Registry for AutoShorts Video Engine.
+Template Registry for Hookline Video Engine.
 
 Provides a registry of 9:16 vertical video templates:
 - auto_crop: Full Screen Auto-Crop with face tracking fallback

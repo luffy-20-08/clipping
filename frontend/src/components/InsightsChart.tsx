@@ -59,7 +59,7 @@ interface Point {
 }
 
 interface Props {
-  /** already filtered by the page's platform / "From AutoShorts only" chips */
+  /** already filtered by the page's platform / "From Hookline only" chips */
   items: InsightsItem[];
   /** metrics that need a permission the platform has not given (shown as locked) */
   lockedNote?: (metric: ChartMetric) => string | null;

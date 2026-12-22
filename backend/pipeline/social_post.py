@@ -550,7 +550,7 @@ def _save_ig_credentials(token: str, user_id: str, username: str, host: str, iss
         from core.config import active_dotenv_path
         dp = active_dotenv_path()
         if not dp.exists():
-            dp.write_text("# AutoShorts local secrets (never commit)\n", encoding="utf-8")
+            dp.write_text("# Hookline local secrets (never commit)\n", encoding="utf-8")
         update_dotenv_keys({
             "IG_GRAPH_HOST": host,
             "IG_USER_ID": str(user_id),

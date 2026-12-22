@@ -1,5 +1,5 @@
 Write-Host "========================================================" -ForegroundColor Cyan
-Write-Host "       Starting AutoShorts AI (Free Local Clipper)" -ForegroundColor Yellow
+Write-Host "       Starting Hookline (Free Local Clipper)" -ForegroundColor Yellow
 Write-Host "========================================================" -ForegroundColor Cyan
 Write-Host ""
 

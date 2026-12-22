@@ -1,5 +1,5 @@
 """
-Local SaaS Token Tracking System for AutoShorts.
+Local SaaS Token Tracking System for Hookline.
 
 Simulates a modern SaaS credit/token consumption engine locally:
 - Starts with an initial quota of 50,000 free tokens.

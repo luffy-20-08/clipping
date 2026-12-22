@@ -1,6 +1,6 @@
-﻿# AutoShorts AI
+﻿# Hookline
 
-AutoShorts AI converts full-length 16:9 livestreams and long-form videos into vertical 9:16 shorts (YouTube Shorts, Instagram Reels, TikTok) with word-level animated subtitles, visual templates, highlight detection, and optional social posting.
+Hookline converts full-length 16:9 livestreams and long-form videos into vertical 9:16 shorts (YouTube Shorts, Instagram Reels, TikTok) with word-level animated subtitles, visual templates, highlight detection, and optional social posting.
 
 > **Note:** Model weights (e.g. `faster-whisper`, face/VAD models) and sample video outputs are **not** included in this repository. Models are downloaded automatically on first run, and outputs are generated locally.
 

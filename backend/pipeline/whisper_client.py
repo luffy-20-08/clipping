@@ -1,5 +1,5 @@
 """
-Whisper Client module for AutoShorts pipeline.
+Whisper Client module for Hookline pipeline.
 Leverages faster-whisper with automatic CUDA/CPU acceleration, robust CUDA validation,
 and word-level timestamps.
 """
