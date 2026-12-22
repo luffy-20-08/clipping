@@ -26,7 +26,7 @@ import logging
 from pathlib import Path
 from typing import List, Dict, Any, Union, Optional, Tuple
 
-logger = logging.getLogger("autoshorts.subtitle_generator")
+logger = logging.getLogger("hookline.subtitle_generator")
 
 
 def format_ass_time(seconds: float) -> str:

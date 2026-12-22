@@ -18,7 +18,7 @@ import threading
 from pathlib import Path
 from typing import Optional
 
-logger = logging.getLogger("autoshorts.upscale")
+logger = logging.getLogger("hookline.upscale")
 
 ESRGAN_DIR = Path(__file__).resolve().parent.parent / "storage" / "models" / "realesrgan"
 ESRGAN_EXE = ESRGAN_DIR / "realesrgan-ncnn-vulkan.exe"

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { errorText } from '@/lib/errors';
 
 export interface Loaded<T> {
   data: T | null;
@@ -27,7 +28,7 @@ export function useLoad<T>(load: () => Promise<T>, everyMs?: number): Loaded<T> 
       setDataState(next);
       setError(null);
     } catch (e) {
-      if (mine === turn.current) setError(e instanceof Error ? e.message : String(e));
+      if (mine === turn.current) setError(errorText(e));
     } finally {
       if (mine === turn.current) setLoading(false);
     }

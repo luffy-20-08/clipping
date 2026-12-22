@@ -23,7 +23,7 @@ from pipeline.template_registry import (
     resolve_effective_template,
 )
 
-logger = logging.getLogger("autoshorts.video_processor")
+logger = logging.getLogger("hookline.video_processor")
 
 # Cached encoder result
 _CACHED_ENCODER: Optional[Tuple[str, List[str]]] = None

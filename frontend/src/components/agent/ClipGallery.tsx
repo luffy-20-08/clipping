@@ -5,6 +5,7 @@ import { Check, ChevronLeft, ChevronRight, Copy, Play, X } from 'lucide-react';
 import type { ClipOutput } from '@/types';
 import { useAgent } from './AgentContext';
 import { Spinner, useDialog } from './ui';
+import { MEDIA_HELP } from '@/lib/errors';
 
 interface ClipGalleryProps {
   clips: ClipOutput[];
@@ -44,6 +45,7 @@ function CopyRow({ label, text }: { label: string; text: string }) {
 }
 
 export default function ClipGallery({ clips, onDeleteClip, onEditClip, onCreateDraft }: ClipGalleryProps) {
+  const { notify } = useAgent();
   const [openId, setOpenId] = useState<string | null>(null);
   const [drafting, setDrafting] = useState(false);
   const at = clips.findIndex((c) => c.id === openId);
@@ -115,7 +117,7 @@ export default function ClipGallery({ clips, onDeleteClip, onEditClip, onCreateD
             onClick={(e) => e.stopPropagation()}
             className="panel m-auto grid w-full max-w-4xl overflow-hidden rounded-xl border md:grid-cols-[auto_minmax(0,1fr)]"
           >
-            <video key={open.id} src={open.videoUrl} controls autoPlay playsInline className="mx-auto aspect-[9/16] max-h-[55vh] bg-black md:max-h-[88vh]" />
+            <video key={open.id} src={open.videoUrl} onError={() => notify('error', 'This video could not be played', MEDIA_HELP)} controls autoPlay playsInline className="mx-auto aspect-[9/16] max-h-[55vh] bg-black md:max-h-[88vh]" />
             <div className="flex max-h-[88vh] min-w-0 flex-col overflow-y-auto p-5">
               <div className="flex items-start justify-between gap-3">
                 <h2 className="sign-type min-w-0 break-words text-xl text-slate-50">{nameOf(open)}</h2>

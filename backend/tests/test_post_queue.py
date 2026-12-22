@@ -18,7 +18,7 @@ os.environ["BACKEND_BASE_DIR"] = str(tmp / "backend")
 os.environ["CLIPS_DIR"] = str(tmp / "Clips")
 os.environ["SAMPLES_DIR"] = str(tmp / "samples")
 os.environ["RULES_MD_PATH"] = str(tmp / "RULES.md")
-os.environ["AUTOSHORTS_DOTENV_PATH"] = str(tmp / ".env")
+os.environ["HOOKLINE_DOTENV_PATH"] = str(tmp / ".env")
 for _k in ("IG_ACCESS_TOKEN", "IG_USER_ID", "META_APP_SECRET", "GEMINI_API_KEY", "IG_DRAFT_MODE_DEFAULT"):
     os.environ.pop(_k, None)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

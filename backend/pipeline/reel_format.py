@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
 
-logger = logging.getLogger("autoshorts.reel_format")
+logger = logging.getLogger("hookline.reel_format")
 
 HOOK_FONT_PX = 76
 SUBTITLE_MARGIN_V = 300          # baseline 300 px above the bottom: clear of the 250 px button area

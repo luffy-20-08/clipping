@@ -22,6 +22,7 @@ import AgentShell from './AgentShell';
 import { Choice, EmptyNote, ErrorNote, Panel, Skeleton, Spinner, Switch } from './ui';
 import { Poster, QueueApprovalCard, ReelDraftCard, needsReview, platformNames, queueNeedsApproval } from './reviews';
 import { useLoad } from './useLoad';
+import { errorText } from '@/lib/errors';
 
 const STATUS: Record<QueueItem['status'], string> = {
   queued: 'Next in line',
@@ -66,7 +67,7 @@ function QueueRow({
       await onChanged();
       return true;
     } catch (e) {
-      notify('error', fail, e instanceof Error ? e.message : String(e));
+      notify('error', fail, errorText(e));
       return false;
     } finally {
       setBusy(false);
@@ -231,7 +232,7 @@ export default function PublishWorkspace() {
       }
       await reload();
     } catch (e) {
-      notify('error', 'Could not prepare the post', e instanceof Error ? e.message : String(e));
+      notify('error', 'Could not prepare the post', errorText(e));
     } finally {
       setPreparing(false);
     }
@@ -243,7 +244,7 @@ export default function PublishWorkspace() {
     try {
       queue.setData(await updatePostQueueSchedule(changes));
     } catch (e) {
-      notify('error', 'Schedule not saved', e instanceof Error ? e.message : String(e));
+      notify('error', 'Schedule not saved', errorText(e));
     } finally {
       setSaving(false);
     }

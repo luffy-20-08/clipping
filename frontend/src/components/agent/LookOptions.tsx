@@ -9,6 +9,7 @@ import SmoothSlider from '@/components/SmoothSlider';
 import { useAgent } from './AgentContext';
 import { AUTO_LENGTH, BACKEND_URL, LENGTH_MAX, LENGTH_MIN, MAX_CLIPS, MUSIC_STYLES, TEMPLATE_CATEGORIES } from './constants';
 import { Choice, Spinner, Switch, Tabs } from './ui';
+import { errorText } from '@/lib/errors';
 
 type Section = 'length' | 'layout' | 'captions' | 'sound' | 'extras';
 
@@ -127,7 +128,7 @@ export default function LookOptions({ locked, onUnlock }: { locked: boolean; onU
       setLogoBroken(false);
       set({ watermarkUrl: filePath });
     } catch (e) {
-      notify('error', 'Logo not added', e instanceof Error ? e.message : String(e));
+      notify('error', 'Logo not added', errorText(e));
     } finally {
       setLogoBusy(false);
     }

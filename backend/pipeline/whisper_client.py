@@ -72,7 +72,7 @@ from core.config import CAPTION_LANGUAGE, WHISPER_LANGUAGE
 HINGLISH_PROMPT = "haan bhai yaar matlab accha theek hai kya nahi mujhe tum log dekho chalo bahut"
 HINGLISH_LANGS = {"hi", "ur", "pa", "mr", "gu", "bn", "ne"}   # what Hinglish speech is detected as
 
-logger = logging.getLogger("autoshorts.whisper_client")
+logger = logging.getLogger("hookline.whisper_client")
 
 
 def _notify_progress(callback: Optional[Callable], current_sec: float, total_sec: float) -> None:

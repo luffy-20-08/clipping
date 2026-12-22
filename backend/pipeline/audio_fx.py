@@ -19,7 +19,7 @@ from typing import List, Optional, Sequence, Tuple
 
 from core.config import STORAGE_DIR
 
-logger = logging.getLogger("autoshorts.audio_fx")
+logger = logging.getLogger("hookline.audio_fx")
 
 ASSETS = STORAGE_DIR / "assets"
 MUSIC_DIR = ASSETS / "music"
@@ -63,7 +63,7 @@ def synth_music_file() -> Path:
     root = "if(lt(mod(t\\,8)\\,2)\\,130.81\\,if(lt(mod(t\\,8)\\,4)\\,110\\,if(lt(mod(t\\,8)\\,6)\\,87.31\\,98)))"
     expr = (f"(0.30*sin(2*PI*{root}*t)+0.20*sin(2*PI*{root}*1.5*t)+0.15*sin(2*PI*{root}*2*t)"
             f"+0.08*sin(2*PI*{root}*3*t))*(0.85+0.15*sin(2*PI*0.25*t))")
-    return _synth(MUSIC_DIR / "_autoshorts_pad.wav",
+    return _synth(MUSIC_DIR / "_hookline_pad.wav",
                   f"aevalsrc='{expr}':d=32:s=48000,lowpass=f=1800,afade=t=in:d=0.5,afade=t=out:st=31.5:d=0.5", 32)
 
 
@@ -71,7 +71,7 @@ def pick_music(explicit: Optional[str] = None) -> Path:
     if explicit and Path(explicit).is_file():
         return Path(explicit)
     MUSIC_DIR.mkdir(parents=True, exist_ok=True)
-    user_tracks = [p for p in MUSIC_DIR.iterdir() if p.suffix.lower() in MUSIC_EXTS and not p.name.startswith("_autoshorts")]
+    user_tracks = [p for p in MUSIC_DIR.iterdir() if p.suffix.lower() in MUSIC_EXTS and not p.name.startswith("_")]
     if user_tracks:
         return random.choice(user_tracks)
     return synth_music_file()

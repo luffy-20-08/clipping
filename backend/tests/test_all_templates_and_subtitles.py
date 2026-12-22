@@ -35,7 +35,7 @@ SYNTH_VIDEO = TEST_OUT_DIR / "synthetic_1080p.mp4"
 SAMPLE_WORDS = [
     {"word": "Welcome", "start": 0.0, "end": 0.4},
     {"word": "to", "start": 0.4, "end": 0.7},
-    {"word": "AutoShorts", "start": 0.7, "end": 1.4},
+    {"word": "Hookline", "start": 0.7, "end": 1.4},
     {"word": "AI", "start": 1.4, "end": 2.0},
     {"word": "making", "start": 2.0, "end": 2.5},
     {"word": "viral", "start": 2.5, "end": 3.1},
@@ -137,7 +137,7 @@ def test_all_visual_templates():
 
 def main():
     print("==================================================", flush=True)
-    print("AutoShorts AI: Verification Test Suite", flush=True)
+    print("Hookline: Verification Test Suite", flush=True)
     print("==================================================", flush=True)
     create_synthetic_video()
     test_all_subtitle_styles()

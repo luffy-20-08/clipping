@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw } from 'lucide-react';
+import { MEDIA_HELP } from '@/lib/errors';
+import { useAgent } from '@/components/agent/AgentContext';
 
 /** 1:02.4 style time for the trim handles. */
 export function fmtTime(sec: number, tenths = true): string {
@@ -92,6 +94,7 @@ export default function TrimBar({
   showPlayer = true,
   className = '',
 }: TrimBarProps) {
+  const { notify } = useAgent();
   const vref = useRef<HTMLVideoElement | null>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
   const drag = useRef<{ kind: 'start' | 'end' | 'move'; x0: number; v0: [number, number] } | null>(null);
@@ -192,6 +195,7 @@ export default function TrimBar({
         <div className="relative bg-black rounded-xl overflow-hidden mx-auto max-w-full" style={{ height: '32vh', aspectRatio: '16 / 9' }}>
           <video
             ref={vref}
+            onError={() => notify('error', 'This video could not be played', MEDIA_HELP)}
             src={src}
             crossOrigin="anonymous"
             playsInline

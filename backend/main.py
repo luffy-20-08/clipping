@@ -89,7 +89,7 @@ class SecretRedactingFilter(logging.Filter):
 
 def _install_secret_redacting_filter() -> None:
     flt = SecretRedactingFilter()
-    for lname in ("", "autoshorts", "httpx", "uvicorn", "uvicorn.access", "uvicorn.error"):
+    for lname in ("", "hookline", "httpx", "uvicorn", "uvicorn.access", "uvicorn.error"):
         lg = logging.getLogger(lname)
         if not any(isinstance(f, SecretRedactingFilter) for f in lg.filters):
             lg.addFilter(flt)
@@ -104,7 +104,7 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 _install_secret_redacting_filter()
-logger = logging.getLogger("autoshorts.main")
+logger = logging.getLogger("hookline.main")
 
 # ==============================================================================
 # In-Memory Job Store & Real-Time Event Queues

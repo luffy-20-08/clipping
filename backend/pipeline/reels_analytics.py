@@ -31,7 +31,7 @@ from core.config import (
     ensure_samples_dirs,
 )
 
-logger = logging.getLogger("autoshorts.reels_analytics")
+logger = logging.getLogger("hookline.reels_analytics")
 
 ANALYTICS_DB_PATH = STORAGE_DIR / "reels_analytics.db"
 ANALYTICS_CSV_PATH = STORAGE_DIR / "reels_analytics.csv"

@@ -55,7 +55,7 @@ os.environ["BACKEND_BASE_DIR"] = str(TMP_ROOT / "backend")
 os.environ["CLIPS_DIR"] = str(TMP_ROOT / "Clips")
 os.environ["SAMPLES_DIR"] = str(TMP_ROOT / "samples")
 os.environ["RULES_MD_PATH"] = str(TMP_ROOT / "RULES.md")
-os.environ["AUTOSHORTS_DOTENV_PATH"] = str(DOTENV_PATH)
+os.environ["HOOKLINE_DOTENV_PATH"] = str(DOTENV_PATH)
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_DIR.parent
@@ -191,7 +191,7 @@ class TestSecurityAndGuardrails(unittest.TestCase):
         buf = io.StringIO()
         handler = logging.StreamHandler(buf)
         handler.addFilter(app_main.SecretRedactingFilter())
-        test_logger = logging.getLogger("autoshorts.test_redact")
+        test_logger = logging.getLogger("hookline.test_redact")
         test_logger.setLevel(logging.INFO)
         test_logger.addHandler(handler)
         try:
@@ -324,7 +324,7 @@ class TestSecurityAndGuardrails(unittest.TestCase):
         buf = io.StringIO()
         handler = logging.StreamHandler(buf)
         handler.addFilter(app_main.SecretRedactingFilter())
-        lg = logging.getLogger("autoshorts.test_traceback")
+        lg = logging.getLogger("hookline.test_traceback")
         lg.addHandler(handler)
         try:
             raise RuntimeError(f"GET https://graph.instagram.com/me?access_token={FAKE_IGAA} failed")
@@ -358,7 +358,7 @@ class TestSecurityAndGuardrails(unittest.TestCase):
                    "accounts": [{"id": "yt_a", "platform": "youtube", "name": "Chan", "refresh_token": "refresh-secret-1"}]}
             accounts.write_text(json.dumps(old), encoding="utf-8")
             keys = ("IG_ACCESS_TOKEN", "IG_USER_ID", "IG_GRAPH_HOST", "IG_TOKEN_ISSUED_AT", "YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET")
-            with patch.dict(os.environ, {"AUTOSHORTS_DOTENV_PATH": str(env)}), patch.object(sp, "ACCOUNTS_FILE", accounts), \
+            with patch.dict(os.environ, {"HOOKLINE_DOTENV_PATH": str(env)}), patch.object(sp, "ACCOUNTS_FILE", accounts), \
                     patch.object(sp, "IG_ENV_META_FILE", Path(d) / "meta.json"):
                 for k in [k for k in os.environ if k.startswith("ACCT_")] + list(keys):
                     os.environ.pop(k, None)

@@ -16,6 +16,7 @@ import type { ConnectedAccount, SocialAccountsResponse } from '@/types';
 import { useAgent } from './AgentContext';
 import AgentShell from './AgentShell';
 import { Choice, ErrorNote, Panel, Skeleton, Spinner } from './ui';
+import { errorText } from '@/lib/errors';
 
 function tokenText(a: ConnectedAccount) {
   const t = a.token_health;
@@ -74,7 +75,7 @@ export default function SettingsWorkspace() {
     try {
       setAccounts(await getSocialAccounts());
     } catch (e) {
-      setAccountsError(e instanceof Error ? e.message : 'Unknown error.');
+      setAccountsError(errorText(e));
     } finally {
       setLoadingAccounts(false);
     }
@@ -83,7 +84,7 @@ export default function SettingsWorkspace() {
   useEffect(() => {
     const first = window.setTimeout(() => void loadAccounts(), 0);
     const onMsg = (e: MessageEvent) => {
-      if (e.data === 'autoshorts-social') void loadAccounts();
+      if (e.data === 'hookline-social') void loadAccounts();
     };
     window.addEventListener('message', onMsg);
     return () => {
@@ -98,7 +99,7 @@ export default function SettingsWorkspace() {
       await fn();
       await loadAccounts();
     } catch (e) {
-      notify('error', 'That did not work', e instanceof Error ? e.message : String(e));
+      notify('error', 'That did not work', errorText(e));
     } finally {
       setBusy(null);
     }
@@ -400,7 +401,7 @@ export default function SettingsWorkspace() {
                     try {
                       setCookieTest(await testBrowserCookies(clipSettings.cookiesFromBrowser || 'none'));
                     } catch (e) {
-                      setCookieTest({ ok: false, signed_in: false, message: e instanceof Error ? e.message : String(e) });
+                      setCookieTest({ ok: false, signed_in: false, message: errorText(e) });
                     }
                   }}
                   className="btn btn-line"

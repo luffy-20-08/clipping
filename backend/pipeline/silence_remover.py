@@ -16,7 +16,7 @@ from typing import List, Tuple, Dict, Any, Optional
 # Share of a clip silence removal may cut at most (see apply_silence_trimming).
 MAX_TRIM_SHARE = 0.30
 
-logger = logging.getLogger("autoshorts.silence_remover")
+logger = logging.getLogger("hookline.silence_remover")
 
 FILLER_WORDS = {
     "um", "uh", "ah", "er", "umm", "uhh", "ahh", "hmm", "hm",

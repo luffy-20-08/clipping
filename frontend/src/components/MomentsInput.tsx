@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Clock, ImagePlus, Loader2, Star, X, AlertCircle } from 'lucide-react';
 import { uploadMomentScreenshot } from '@/lib/api';
+import { errorText } from '@/lib/errors';
 
 /** A screenshot of a moment the user wants clipped. The backend finds it in the video. */
 export interface MomentShot {
@@ -83,7 +84,7 @@ export default function MomentsInput({ value, onChange, isLink }: Props) {
     fresh.forEach((shot, i) => {
       uploadMomentScreenshot(images[i])
         .then((r) => patchShot(shot.key, { status: 'ready', screenshotId: r.fileId }))
-        .catch((e: unknown) => patchShot(shot.key, { status: 'error', error: e instanceof Error ? e.message : 'Upload failed' }));
+        .catch((e: unknown) => patchShot(shot.key, { status: 'error', error: errorText(e) }));
     });
   };
 

@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
 
-logger = logging.getLogger("autoshorts.speakers")
+logger = logging.getLogger("hookline.speakers")
 
 # Caption colours per speaker, in cam reading order (top-left first). Distinct and readable on video.
 SPEAKER_COLORS = ["#FFE600", "#00E5FF", "#FF4FA3", "#7CFF4F", "#FF9F1C", "#B388FF"]

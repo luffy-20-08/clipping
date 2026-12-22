@@ -6,6 +6,8 @@ import { ChevronDown, Clock, Download, Film, HardDrive, History, MessageSquare, 
 import ClipGallery from '@/components/agent/ClipGallery';
 import LiveTimeline from './LiveTimeline';
 import type { ClipOutput } from '@/types';
+import { MEDIA_HELP, errorText, requestJson } from '@/lib/errors';
+import { ErrorNote } from '@/components/agent/ui';
 
 interface SessionRecord {
   job_id: string;
@@ -64,16 +66,16 @@ export default function CompletedSessions({
   notify,
 }: CompletedSessionsProps) {
   const [sessions, setSessions] = useState<SessionRecord[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const r = await fetch(`${apiBase}/api/sessions`);
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      setSessions((await r.json()).sessions || []);
-    } catch {
-      setSessions((prev) => prev ?? []);
+      setSessions((await requestJson(`${apiBase}/api/sessions`)).sessions || []);
+      setError(null);
+    } catch (e) {
+      setError(errorText(e));
     }
   }, [apiBase]);
 
@@ -97,17 +99,15 @@ export default function CompletedSessions({
     await new Promise((r) => setTimeout(r, 300));
     setBusy(`${s.job_id}:${what}`);
     try {
-      const r = await fetch(`${apiBase}/api/sessions/${encodeURIComponent(s.job_id)}${what === 'recording' ? '/recording' : ''}`, {
+      const data = await requestJson(`${apiBase}/api/sessions/${encodeURIComponent(s.job_id)}${what === 'recording' ? '/recording' : ''}`, {
         method: 'DELETE',
       });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
       notify('success', what === 'recording' ? 'Recording deleted' : 'Session deleted',
         what === 'recording' ? 'The clips from this session are still in your library.' : `${data.clips} clip(s) removed from your Clips folder.`);
       await load();
       onLibraryChanged();
     } catch (e) {
-      notify('error', 'Delete failed', e instanceof Error ? e.message : String(e));
+      notify('error', 'Delete failed', errorText(e));
     } finally {
       setBusy(null);
     }
@@ -135,7 +135,8 @@ export default function CompletedSessions({
         )}
       </div>
 
-      {sessions === null && <div className="h-24 bg-neutral-800/80 animate-pulse rounded-xl" />}
+      {error && <ErrorNote title="Could not load the finished sessions" message={error} onRetry={() => void load()} />}
+      {sessions === null && !error && <div className="h-24 bg-neutral-800/80 animate-pulse rounded-xl" />}
       {sessions && sessions.length === 0 && (
         <div className="bg-neutral-900/60 border border-neutral-800 rounded-xl p-6 text-xs text-neutral-400">
           No finished live sessions yet. When a live stream ends or you press Stop, it shows up here.
@@ -255,6 +256,7 @@ export default function CompletedSessions({
                             </summary>
                             <video
                               src={`${apiBase}/api/sessions/${encodeURIComponent(s.job_id)}/recording`}
+                              onError={() => notify('error', 'The recording could not be played', MEDIA_HELP)}
                               controls
                               preload="none"
                               className="mt-3 w-full max-h-[420px] bg-black rounded-xl"

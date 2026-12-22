@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import List, Tuple, Optional, Dict, Any
 import numpy as np
 
-logger = logging.getLogger("autoshorts.face_tracker")
+logger = logging.getLogger("hookline.face_tracker")
 
 
 class FaceTracker:

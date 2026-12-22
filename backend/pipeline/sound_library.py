@@ -24,7 +24,7 @@ import numpy as np
 
 from core.config import STORAGE_DIR
 
-logger = logging.getLogger("autoshorts.sound_library")
+logger = logging.getLogger("hookline.sound_library")
 
 SR = 48000
 LIB_VERSION = 2   # 2: + vice_city, west_coast
@@ -980,7 +980,7 @@ def ensure_library() -> None:
 
 def music_pool(mood: str) -> List[Path]:
     """Your tracks for that style (music/<style>/), tracks in music/ itself, then the built-in ones."""
-    own = _user_files(USER_MUSIC / mood) + [p for p in _user_files(USER_MUSIC) if not p.name.startswith("_autoshorts")]
+    own = _user_files(USER_MUSIC / mood) + [p for p in _user_files(USER_MUSIC) if not p.name.startswith("_")]
     return own + [music_path(mood, v) for v in range(VARIANTS)]
 
 

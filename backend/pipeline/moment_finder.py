@@ -15,7 +15,7 @@ from typing import Iterable, List, Optional
 
 import numpy as np
 
-logger = logging.getLogger("autoshorts.moment_finder")
+logger = logging.getLogger("hookline.moment_finder")
 
 HOP = 0.25          # seconds per loudness value
 BURST_DB = 6.0      # a moment is at least this much louder than the surrounding talk

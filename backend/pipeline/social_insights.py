@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
-logger = logging.getLogger("autoshorts.social_insights")
+logger = logging.getLogger("hookline.social_insights")
 
 CACHE_SEC = 300
 MIN_REFRESH_SEC = 30

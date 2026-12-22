@@ -20,7 +20,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-logger = logging.getLogger("autoshorts.style_picker")
+logger = logging.getLogger("hookline.style_picker")
 
 # "auto" for templates = the layouts that adapt to content. Purely decorative layouts (title bar,
 # cinematic bars, progress bar) and the two-person podcast stack are only used when ticked.

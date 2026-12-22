@@ -92,19 +92,19 @@ export const DEFAULT_SETTINGS: ClipSettingsType = {
 export function failureAdvice(detail: string): string | undefined {
   const lower = detail.toLowerCase();
   if (/\b(age[- ]restricted|age[- ]verification|confirm your age|inappropriate for some users)\b/i.test(detail)) {
-    return 'Age-restricted stream: Please provide a public stream URL or local video file.';
+    return 'This video is age-restricted. Use a public video, or download it and choose the file instead.';
   }
   if (lower.includes('unavailable') || lower.includes('private')) {
-    return 'Stream is private or unavailable. Verify the URL is publicly viewable.';
+    return 'Open the link in a private browser window. If it does not play there, use another link.';
   }
   if (lower.includes('geo') || lower.includes('country') || lower.includes('blocked')) {
-    return 'Geo-restricted video: Stream is blocked in this region.';
+    return 'This video is blocked in your country. Use another link or a video file.';
   }
   if (lower.includes('cuda') || lower.includes('nvidia') || lower.includes('cublas')) {
-    return 'GPU CUDA error: Verify NVIDIA GPU drivers or CUDA toolkit.';
+    return 'The graphics card could not be used. Close other heavy apps and try again. If it keeps failing, update the NVIDIA driver.';
   }
   if (lower.includes('ffmpeg')) {
-    return 'FFmpeg rendering error: Check video encoding parameters or codecs.';
+    return 'Making the video failed. Try again, or try another layout. If it keeps failing, the reason is in the backend window.';
   }
   return undefined;
 }
